@@ -5,6 +5,7 @@ const TRAZOS={
   excel:'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M12 18v-6M9 14.5l3-3 3 3',
   qr:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2M14 18v2M18 18h2v2h-2z',
   inscripciones:'M9 4H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M9 3h6v4H9zM9 14l2 2 4-4',
+  control:'M4 6l1.5 1.5L8 5M4 13l1.5 1.5L8 12M4 20l1.5 1.5L8 19M12 6h8M12 13h8M12 20h8',
   estadisticas:'M4 20h16M7 20v-7M12 20V5M17 20v-10',
   historial:'M4 5v5h5M4.5 10a8 8 0 1 1-.5 4M12 8v5l3 2',
   usuarios:'M15 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-1a6 6 0 0 1 6-6h1M18 14v6M15 17h6',

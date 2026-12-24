@@ -21,4 +21,10 @@ export const requisito=codigo=>requisitos.find(c=>c.codigo===codigo);
 export function requisitosIniciales(){return Object.fromEntries(requisitos.map(c=>[c.codigo,c.doble?{area:'Sin verificar',secretaria:'Sin verificar'}:{secretaria:'Sin verificar'}]))}
 export function estadoDe(r,codigo,rol){return r.requisitos?.[codigo]?.[rol]||'Sin verificar'}
 export function completo(r,c){return estadoDe(r,c.codigo,'secretaria')==='Aprobado'&&(!c.doble||estadoDe(r,c.codigo,'area')==='Aprobado')}
+// Situación de un requisito en una sola palabra, uniendo área y Secretaría.
+export const situaciones={completo:['✓','Completo'],secretaria:['½','Aprobó el área, falta Secretaría'],pendiente:['…','Pendiente'],rechazado:['✕','Rechazado'],sin:['–','Sin verificar']};
+export function situacion(r,c){
+  const s=estadoDe(r,c.codigo,'secretaria'),a=c.doble?estadoDe(r,c.codigo,'area'):s;
+  return completo(r,c)?'completo':s==='Rechazado'||a==='Rechazado'?'rechazado':c.doble&&a==='Aprobado'?'secretaria':a==='Pendiente'?'pendiente':'sin';
+}
 export function faltantesParaCarpeta(r){return requisitos.filter(c=>c.codigo!=='C'&&!completo(r,c))}

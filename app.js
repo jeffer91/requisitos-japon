@@ -1,6 +1,6 @@
 import {db,doc,collection,query,where,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,getCountFromServer,writeBatch,updateDoc,documentId,deleteField,serverTimestamp} from './core/firebase.js';
 import {acceso} from './core/cuentas.js';
-import {requisitos,estados,estadoDe,completo,areas,modalidades,requisitosIniciales} from './core/catalogo.js';
+import {requisitos,requisito,situacion,situaciones,estados,estadoDe,completo,areas,modalidades,requisitosIniciales} from './core/catalogo.js';
 import {expedientes,expediente,listas,guardarListas,cambiarEstado,renovarCodigo,nota,cuentaEstudiante} from './core/datos.js';
 import {norm,limpio,leerFilas,idExpediente,nuevoCodigo,derivar,usuarioLimpio} from './core/texto.js';
 import {h,boton,campo,selector,tabla,etiqueta,fecha,decir,mostrarCodigo} from './core/ui.js';
@@ -37,17 +37,48 @@ async function codigosMasivos(carrera,periodo){
   finally{if(hoja.length)await descargar('Codigos de estudiantes.xlsx',hoja)}
   decir(hoja.length+' códigos generados. Guarda bien el Excel y bórralo cuando los entregues.','ok');
 }
-async function ficha(id){
+async function ficha(id,volver=()=>estudiantes()){
   const r=await expediente(id);if(!r)throw Error('El expediente ya no existe.');const k=await getDocFromServer(doc(db,'requisitos_contactos',id)),c=k.exists()?k.data():{};
-  const guardar=(d,ok)=>async()=>{await updateDoc(doc(db,'requisitos_expedientes',id),{...d,actualizado:serverTimestamp()});await ficha(id);decir(ok,'ok')};
+  const guardar=(d,ok)=>async()=>{await updateDoc(doc(db,'requisitos_expedientes',id),{...d,actualizado:serverTimestamp()});await ficha(id,volver);decir(ok,'ok')};
   const cambios=requisitos.flatMap(q=>(q.doble?['area','secretaria']:['secretaria']).map(rol=>{
     const act=estadoDe(r,q.codigo,rol),s=selector(estados,act),n=h('input',{placeholder:'Motivo u observación',maxLength:500});s.ariaLabel=q.nombre+' '+rol;if(act==='Rechazado')nota(id,q.codigo,rol).then(t=>{if(!n.value)n.value=t}).catch(()=>{});
-    return [q.orden+'. '+q.nombre,rol==='area'?areas[q.area]:'Secretaría',etiqueta(act),h('div',{className:'linea'},s,n,boton('Guardar',async()=>{if(s.value===act&&!n.value.trim())throw Error('No hay cambios que guardar.');await cambiarEstado(cuenta,id,q.codigo,rol,s.value,n.value);await ficha(id);decir('Guardado.','ok')}))]}));
-  vista.replaceChildren(boton('← Volver',()=>estudiantes()),h('h2',{},r.nombre),h('p',{},[r.cedula,r.carrera,r.periodo,r.sede,r.modalidad].join(' · ')),h('p',{className:'tenue'},(c.correo||'Sin correo')+' · '+(c.celular||'sin celular')),
+    return [q.orden+'. '+q.nombre,rol==='area'?areas[q.area]:'Secretaría',etiqueta(act),h('div',{className:'linea'},s,n,boton('Guardar',async()=>{if(s.value===act&&!n.value.trim())throw Error('No hay cambios que guardar.');await cambiarEstado(cuenta,id,q.codigo,rol,s.value,n.value);await ficha(id,volver);decir('Guardado.','ok')}))]}));
+  vista.replaceChildren(boton('← Volver',volver),h('h2',{},r.nombre),h('p',{},[r.cedula,r.carrera,r.periodo,r.sede,r.modalidad].join(' · ')),h('p',{className:'tenue'},(c.correo||'Sin correo')+' · '+(c.celular||'sin celular')),
     boton('Nuevo código',async()=>{if(!confirm('El código anterior dejará de funcionar. ¿Continuar?'))return;mostrarCodigo(r.nombre,r.cedula,await renovarCodigo(cuenta,r))}),
     h('h3',{},'Modalidad de titulación'),h('p',{},r.modalidadTitulacion?r.modalidadTitulacion+' · '+fecha(r.inscripcion?.fecha):r.habilitado?'Habilitado; aún no elige.':'Inscripción no habilitada.'),
-    r.modalidadTitulacion?boton('Anular elección',async()=>{if(!confirm('El estudiante podrá elegir otra vez. ¿Anular «'+r.modalidadTitulacion+'»?'))return;const b=writeBatch(db),hi=doc(collection(db,'requisitos_historial'));b.update(doc(db,'requisitos_expedientes',id),{modalidadTitulacion:deleteField(),inscripcion:deleteField(),ultimo:{codigo:'MODALIDAD',rol:'admin',hist:hi.id},actualizado:serverTimestamp()});b.set(hi,{expediente:id,codigo:'MODALIDAD',rol:'admin',anterior:r.modalidadTitulacion,nuevo:'Anulada',observacion:'',usuario:cuenta.usuario,nombre:cuenta.nombre,fecha:serverTimestamp()});await b.commit();await ficha(id);decir('Elección anulada.','ok')},'peligro'):boton(r.habilitado?'Quitar habilitación':'Habilitar inscripción',guardar({habilitado:!r.habilitado},'Guardado.')),
+    r.modalidadTitulacion?boton('Anular elección',async()=>{if(!confirm('El estudiante podrá elegir otra vez. ¿Anular «'+r.modalidadTitulacion+'»?'))return;const b=writeBatch(db),hi=doc(collection(db,'requisitos_historial'));b.update(doc(db,'requisitos_expedientes',id),{modalidadTitulacion:deleteField(),inscripcion:deleteField(),ultimo:{codigo:'MODALIDAD',rol:'admin',hist:hi.id},actualizado:serverTimestamp()});b.set(hi,{expediente:id,codigo:'MODALIDAD',rol:'admin',anterior:r.modalidadTitulacion,nuevo:'Anulada',observacion:'',usuario:cuenta.usuario,nombre:cuenta.nombre,fecha:serverTimestamp()});await b.commit();await ficha(id,volver);decir('Elección anulada.','ok')},'peligro'):boton(r.habilitado?'Quitar habilitación':'Habilitar inscripción',guardar({habilitado:!r.habilitado},'Guardado.')),
     h('h3',{},'Requisitos'),tabla(['Requisito','Valida','Estado','Cambiar'],cambios));
+}
+
+// Panel de control: cada estudiante con sus 12 requisitos como indicadores pequeños.
+const FALTA=['Sin verificar','Pendiente','Rechazado'];
+const VER={todos:['Todos',()=>[]],si:['Ya lo tienen',c=>[['requisitos.'+c.codigo+'.secretaria','==','Aprobado']]],
+  no:['No lo tienen',c=>[['requisitos.'+c.codigo+'.secretaria','in',FALTA]]],
+  area:['Falta que apruebe el área',c=>[['requisitos.'+c.codigo+'.area','in',FALTA]]],
+  sec:['Falta solo Secretaría',c=>[['requisitos.'+c.codigo+'.area','==','Aprobado'],['requisitos.'+c.codigo+'.secretaria','in',FALTA]]],
+  mal:['Rechazados por el área',c=>[['requisitos.'+c.codigo+'.area','==','Rechazado']]]};
+const filtroControl={texto:'',carrera:'',periodo:'',req:'PPP',ver:'todos'};
+function indicador(r,c){const k=situacion(r,c),[s,t]=situaciones[k];return h('span',{className:'ind '+k,title:c.nombre+': '+t,role:'img',ariaLabel:c.nombre+': '+t},h('b',{},c.codigo),h('i',{},s))}
+async function control(){
+  const f=filtroControl,t=h('input',{type:'search',value:f.texto,placeholder:'Cédula o apellidos'}),ca=selector(l.carreras,f.carrera,'Todas'),pe=selector(l.periodos,f.periodo,'Todos'),re=selector(requisitos.map(c=>[c.codigo,c.codigo+' · '+c.nombre]),f.req),ve=h('select');
+  const opciones=()=>{const d=requisito(re.value).doble,v=ve.value||f.ver;ve.replaceChildren(...Object.entries(VER).filter(([k])=>d||!['area','sec','mal'].includes(k)).map(([k,[n]])=>h('option',{value:k},n)));ve.value=[...ve.options].some(o=>o.value===v)?v:'todos'};opciones();re.onchange=opciones;
+  const resumen=h('div',{className:'resumen'}),lista=h('div'),mas=boton('Ver más',()=>buscar(true)),cuenta=h('p',{className:'tenue'});let cur=null;
+  const base=()=>[...(ca.value?[where('carrera','==',ca.value)]:[]),...(pe.value?[where('periodo','==',pe.value)]:[])],contar=async(...x)=>(await getCountFromServer(query(exps(),...base(),...x))).data().count;
+  async function totales(){
+    const [total,...ns]=await Promise.all([contar(),...requisitos.map(async c=>[await contar(where('requisitos.'+c.codigo+'.secretaria','==','Aprobado')),c.doble?await contar(where('requisitos.'+c.codigo+'.area','==','Aprobado')):null])]);
+    resumen.replaceChildren(...requisitos.map((c,i)=>{const [si,area]=ns[i],b=boton('',()=>{re.value=c.codigo;opciones();t.value='';return buscar(false)});b.title=c.nombre;b.dataset.c=c.codigo;b.append(h('b',{},c.codigo),h('span',{},si+' de '+total),h('small',{},area===null?'Sin área':'Área: '+area));return b}));marcar();
+  }
+  const marcar=()=>{for(const b of resumen.children)b.setAttribute('aria-pressed',b.dataset.c===re.value&&!t.value.trim())};
+  async function buscar(sigue){
+    Object.assign(f,{texto:t.value,carrera:ca.value,periodo:pe.value,req:re.value,ver:ve.value});const cond=VER[ve.value][1](requisito(re.value));
+    const x=await expedientes({texto:f.texto,carrera:f.carrera,periodo:f.periodo,condiciones:cond},sigue?cur:null,50);cur=x.cursor;if(!sigue)lista.replaceChildren();
+    lista.append(...x.filas.map(r=>{const n=requisitos.filter(c=>completo(r,c)).length;return h('div',{className:'fila'},h('div',{},h('button',{type:'button',className:'enlace',onclick:()=>ficha(r.id,control).catch(e=>decir(e.message,'error'))},r.nombre),h('small',{},[r.cedula,r.carrera,r.periodo].join(' · '))),h('div',{className:'inds'},requisitos.map(c=>{const i=indicador(r,c);if(!f.texto.trim()&&c.codigo===f.req)i.classList.add('elegido');return i})),h('span',{className:'avance'},n+'/12'))}));
+    mas.hidden=!cur;marcar();if(!lista.children.length)lista.append(h('p',{className:'tenue'},'Ningún estudiante cumple ese filtro.'));
+    cuenta.textContent=f.texto.trim()?'Resultado de la búsqueda (los demás filtros no se aplican)':requisito(f.req).nombre+' · '+VER[f.ver][0]+': '+await contar(...cond.map(c=>where(...c)))+' estudiantes';
+  }
+  const ver=boton('Ver',async()=>{await Promise.all([totales(),buscar(false)])},'principal');t.onkeydown=e=>{if(e.key==='Enter')ver.click()};
+  vista.replaceChildren(h('h2',{},'Control de requisitos'),h('div',{className:'linea'},campo('Buscar',t),campo('Carrera',ca),campo('Período',pe),campo('Requisito',re),campo('Mostrar',ve),ver),resumen,h('div',{className:'leyenda'},Object.entries(situaciones).map(([k,[s,n]])=>h('span',{},h('span',{className:'ind '+k,'aria-hidden':'true'},h('i',{},s)),n))),cuenta,lista,mas);
+  mas.hidden=true;await Promise.all([totales(),buscar(false)]);
 }
 
 function carga(){
@@ -121,7 +152,7 @@ acceso({nodo:document.getElementById('login'),titulo:'Acceso de administración'
   cuenta=c;l=await listas();vista.hidden=false;
   ir=menu({nav,cuenta,salir,cargando:()=>vista.replaceChildren(h('p',{className:'tenue'},'Cargando…')),grupos:[
     ['Estudiantes',[['Estudiantes','estudiantes',estudiantes],['Cargar Excel','excel',carga],['Registro por QR','qr',()=>vistaCursos(vista,cuenta)],['Inscripciones','inscripciones',inscripciones]]],
-    ['Seguimiento',[['Estadísticas','estadisticas',estadisticas],['Historial','historial',historial]]],
+    ['Seguimiento',[['Requisitos','control',control],['Estadísticas','estadisticas',estadisticas],['Historial','historial',historial]]],
     ['Administración',[['Usuarios','usuarios',usuarios],['Portales','portales',portales],['Configuración','configuracion',configuracion]]]
   ]});
   await ir('Estudiantes');
