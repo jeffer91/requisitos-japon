@@ -190,7 +190,7 @@ allow update, delete: if false;
     // === INICIO REQUISITOS JAPÓN ===
     // La cuenta se identifica con la huella del correo interno, que sale del usuario y su código.
     function rqId() { return hashing.sha256(request.auth.token.email).toHexString().lower(); }
-    function rqPrincipal(id) { return id == 'edc0eec92d1b7e34bf369623efce12cff958425ffb8695c5dc6d71cbb10a7bd8'; }
+    function rqPrincipal(id) { return id == 'PENDIENTE'; }
     function rqCuenta() { return get(/databases/$(database)/documents/requisitos_cuentas/$(rqId())).data; }
     function rqRol(rol) {
       let yo = rqCuenta();

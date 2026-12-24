@@ -1,13 +1,12 @@
 import {auth,db,doc,getDocFromServer,setDoc,serverTimestamp} from './firebase.js';
-import {signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {CUENTA_PRINCIPAL} from './config.js';
-import {derivar,sha256} from './texto.js';
+import {signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,deleteUser} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import {derivar,sha256,usuarioLimpio} from './texto.js';
 import {h,boton,campo,decir,mensaje} from './ui.js';
 const leer=async id=>{const s=await getDocFromServer(doc(db,'requisitos_cuentas',id));return s.exists()?{id,...s.data()}:null};
 async function entrar(usuario,codigo){
   if(!usuario.trim()||!codigo.trim())throw Error('Escribe tu usuario y tu código.');
-  const k=await derivar(usuario,codigo);let cuenta=await leer(k.id);
-  if(!cuenta&&k.id!==CUENTA_PRINCIPAL)throw Error('Usuario o código incorrecto. Si te registraste con un QR, tu coordinador aún debe aprobarte.');
+  const k=await derivar(usuario,codigo),incorrecto=()=>Error('Usuario o código incorrecto. Si te registraste con un QR, tu coordinador aún debe aprobarte.');let cuenta=await leer(k.id);
+  if(!cuenta&&usuarioLimpio(usuario)!=='administrador')throw incorrecto();
   if(cuenta&&cuenta.activo!==true)throw Error('Este código ya no está activo. Pide uno nuevo.');
   try{await signInWithEmailAndPassword(auth,k.correo,k.contrasena)}
   catch(e){
@@ -16,7 +15,10 @@ async function entrar(usuario,codigo){
   }
   if(!cuenta){
     cuenta={usuario:'administrador',nombre:'Administrador principal',rol:'admin',activo:true};
-    await setDoc(doc(db,'requisitos_cuentas',k.id),{...cuenta,creado:serverTimestamp(),por:'administrador'});cuenta.id=k.id;
+    // Primera entrada del administrador: solo las reglas saben cuál es su huella. Si no coincide, se deshace.
+    try{await setDoc(doc(db,'requisitos_cuentas',k.id),{...cuenta,creado:serverTimestamp(),por:'administrador'})}
+    catch(e){await deleteUser(auth.currentUser).catch(()=>signOut(auth));throw e.code==='permission-denied'?incorrecto():e}
+    cuenta.id=k.id;
   }
   return cuenta;
 }

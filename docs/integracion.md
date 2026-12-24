@@ -1,12 +1,12 @@
 # Integración
 ## Puesta en marcha
 1. Firebase → Authentication → habilitar Correo electrónico/contraseña.
-2. Firebase → Firestore → Reglas: publicar `firestore.rules` completo. Incluye también las reglas de EstuTit, la encuesta y los respaldos: **no publicar el archivo del repositorio `estutitJapon`, está desactualizado y las borraría.**
+2. Firebase → Firestore → Reglas: publicar `firestore.rules` completo, **sustituyendo antes `id == 'PENDIENTE'` por la huella de la cuenta principal**, que no se guarda aquí porque el repositorio es público. Incluye también las reglas de EstuTit, la encuesta y los respaldos: no publicar el archivo del repositorio `estutitJapon`, está desactualizado y las borraría.
 3. Entrar en `/` con usuario `administrador` y el código principal. Crear un administrador personal en Usuarios.
 4. Cargar el Excel, crear usuarios y generar códigos.
 
 ## Cuentas
-Del usuario y el código se derivan (PBKDF2) un correo interno y una contraseña. El id de `requisitos_cuentas` es la huella de ese correo. No se guarda ningún código. Renovar un código crea otra cuenta y desactiva la anterior. La huella de la cuenta principal está en `core/config.js` y en `firestore.rules`; si se pierde su código hay que cambiarla en ambos.
+Del usuario y el código se derivan (PBKDF2) un correo interno y una contraseña. El id de `requisitos_cuentas` es la huella de ese correo. No se guarda ningún código. Renovar un código crea otra cuenta y desactiva la anterior. La huella de la cuenta principal solo está en las reglas publicadas en Firebase; para cambiar su código hay que publicar otra huella y desactivar la cuenta anterior.
 
 ## Colecciones
 - `requisitos_expedientes/{cedula-huella}`: uno por estudiante, carrera y período.
