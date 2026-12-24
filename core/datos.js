@@ -1,4 +1,4 @@
-import {db,doc,collection,query,where,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,writeBatch,deleteField,arrayUnion,serverTimestamp,setDoc} from './firebase.js';
+import {db,doc,collection,query,where,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,writeBatch,updateDoc,deleteField,arrayUnion,serverTimestamp,setDoc} from './firebase.js';
 import {requisito,areaLista,faltantesParaCarpeta} from './catalogo.js';
 import {norm,limpio,idExpediente,cedula as aCedula} from './texto.js';
 export const POR_PAGINA=25;
@@ -59,6 +59,14 @@ export async function cambiarLote(cuenta,filas,codigo,rol,nuevo,texto='',avance=
 export async function planes(){
   const s=await getDocFromServer(doc(db,'requisitos_config','planes'));if(s.exists())return s.data().lista;
   const v=await getDocFromServer(doc(db,'requisitos_config','proceso')).catch(()=>null);return v?.exists()?v.data().periodos.map(nombre=>({nombre,activo:nombre===v.data().activo})):[];
+}
+// Cambia el nombre de carreras en toda la base. mapa: {nombreActual: nombreOficial}. Se puede repetir si se interrumpe.
+export async function renombrarCarreras(mapa,filas,listasActuales,avance=()=>{}){
+  const cambia=filas.filter(r=>mapa[r.carrera]),nuevo=v=>mapa[v]||v;
+  for(let i=0;i<cambia.length;i+=400){const b=writeBatch(db),t=serverTimestamp();cambia.slice(i,i+400).forEach(r=>b.update(doc(db,'requisitos_expedientes',r.id),{carrera:mapa[r.carrera],'tocado.lista':t,actualizado:t}));await b.commit();avance(Math.min(i+400,cambia.length),cambia.length)}
+  for(const d of (await getDocsFromServer(query(collection(db,'requisitos_cuentas'),where('rol','==','coordinador')))).docs)if(d.data().carreras.some(c=>mapa[c]))await updateDoc(doc(db,'requisitos_cuentas',d.id),{carreras:[...new Set(d.data().carreras.map(nuevo))]});
+  for(const col of ['requisitos_registros','requisitos_cursos'])for(const c of Object.keys(mapa))for(const d of (await getDocsFromServer(query(collection(db,col),where('carrera','==',c)))).docs)await updateDoc(doc(db,col,d.id),{carrera:mapa[c]});
+  const l={...listasActuales,carreras:[...new Set(listasActuales.carreras.map(nuevo))].sort((a,b)=>norm(a)<norm(b)?-1:1)};await guardarListas(l);return {cambiados:cambia.length,listas:l};
 }
 export const guardarPlanes=lista=>setDoc(doc(db,'requisitos_config','planes'),{lista:lista.map(({nombre,activo})=>({nombre,activo}))});
 export async function marcarPlan(ids,plan,avance=()=>{}){

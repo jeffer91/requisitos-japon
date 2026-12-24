@@ -1,7 +1,7 @@
 // Funciones puras, sin Firebase: se prueban con Node.
 export const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
 // «TECNOLOGIA SUPERIOR EN MARKETING» se lee mejor como «Tecnologia Superior en Marketing».
-export const legible=t=>limpio(t).toLowerCase().split(' ').map((x,i)=>i&&/^(de|del|la|las|los|el|en|y)$/.test(x)?x:x.charAt(0).toUpperCase()+x.slice(1)).join(' ');
+export const legible=t=>limpio(t).toLowerCase().split(' ').map((x,i)=>i&&/^(de|del|la|las|los|el|en|y|e)$/.test(x)?x:x.charAt(0).toUpperCase()+x.slice(1)).join(' ');
 export const limpio=s=>String(s??'').replace(/\s+/g,' ').trim();
 // Excel suele borrar el cero inicial: 9 dígitos se completan a 10.
 export function cedula(v){const d=String(v??'').replace(/[\s.-]/g,'');return /^\d{9}$/.test(d)?'0'+d:d}
@@ -60,7 +60,7 @@ export function leerCedulas(matriz){
   const i=matriz[ini].findIndex(c=>ALIAS.cedula.includes(norm(c)));return [...new Set(matriz.slice(ini+1).map(f=>cedula(limpio(f[i]))).filter(Boolean))];
 }
 // Recibe la matriz de una hoja. Devuelve filas listas y errores por fila; nunca lanza por una fila mala.
-export function leerFilas(matriz,listas){
+export function leerFilas(matriz,listas,carreraDe=canon){
   const filas=[],errores=[],vistos=new Map();
   const ini=matriz.findIndex(f=>f.some(c=>ALIAS.cedula.includes(norm(c))));
   if(ini<0)throw Error('No encontré una columna llamada "cedula".');
@@ -72,7 +72,7 @@ export function leerFilas(matriz,listas){
     const n=ini+i+2,v=k=>k in col?limpio(f[col[k]]):'';
     if(!f.some(c=>limpio(c)))return;
     const x={cedula:cedula(v('cedula')),nombre:v('nombre')||limpio(v('apellidos')+' '+v('nombres')),correo:v('correo').toLowerCase(),celular:celular(v('celular'))};
-    for(const [k,l] of [['carrera','carreras'],['periodo','periodos'],['sede','sedes'],['modalidad','modalidades']])x[k]=canon(listas[l]||[],v(k));
+    for(const [k,l] of [['carrera','carreras'],['periodo','periodos'],['sede','sedes'],['modalidad','modalidades']])x[k]=(k==='carrera'?carreraDe:canon)(listas[l]||[],v(k));
     const e=[];
     if(!cedulaValida(x.cedula))e.push('cédula inválida ('+(v('cedula')||'vacía')+')');
     for(const [k,m] of [['nombre',120],['carrera',160],['periodo',80],['sede',80],['modalidad',80]]){if(!x[k])e.push('falta '+k);else if(x[k].length>m)e.push(k+' demasiado largo')}

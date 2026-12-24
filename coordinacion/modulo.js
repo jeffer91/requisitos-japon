@@ -1,7 +1,8 @@
 // Cursos con QR y aprobación de registros. Lo usan Coordinación y Administración.
 import {db,doc,collection,query,where,getDocsFromServer,getDocFromServer,writeBatch,setDoc,updateDoc,deleteDoc,serverTimestamp,Timestamp} from '../core/firebase.js';
 import {requisitosIniciales} from '../core/catalogo.js';
-import {expediente,indexar,listas,planes} from '../core/datos.js';
+import {claveCarrera} from '../core/carreras.js';
+import {porCedula,indexar,listas,planes} from '../core/datos.js';
 import {idExpediente,norm} from '../core/texto.js';
 import {h,boton,campo,selector,tabla,etiqueta,fecha,decir} from '../core/ui.js';
 import qrcode from '../vendor/qrcode.mjs';
@@ -13,13 +14,13 @@ function verQR(c){
 }
 // Compara un registro con la base antes de aprobarlo.
 export async function comparar(r){
-  const id=await idExpediente(r.cedula,r.carrera,r.periodo),e=await expediente(id);
+  // Se busca por cédula: el id de un expediente no cambia aunque la carrera se renombre.
+  const suyos=await porCedula(r.cedula),e=suyos.find(x=>claveCarrera(x.carrera)===claveCarrera(r.carrera)&&norm(x.periodo)===norm(r.periodo)),id=e?.id||await idExpediente(r.cedula,r.carrera,r.periodo);
   if(e){
     if(norm(e.nombre)!==norm(r.nombre))return {id,e,tipo:'Por revisar',motivo:'En la base consta como '+e.nombre};
     return {id,e,tipo:'Ya está',motivo:'Se completan sus datos de contacto'};
   }
-  const otros=filas(await getDocsFromServer(query(collection(db,'requisitos_expedientes'),where('cedula','==',r.cedula))));
-  if(otros.length)return {id,tipo:'Por revisar',motivo:'También consta en '+otros.map(o=>o.carrera+' ('+o.periodo+')').join(', ')};
+  const otros=suyos;if(otros.length)return {id,tipo:'Por revisar',motivo:'También consta en '+otros.map(o=>o.carrera+' ('+o.periodo+')').join(', ')};
   return {id,tipo:'Nuevo',motivo:'No estaba en la lista'};
 }
 export async function aprobar(cuenta,r){

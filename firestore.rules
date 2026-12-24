@@ -229,6 +229,8 @@ allow update, delete: if false;
       allow list: if rqAdmin();
       allow create: if rqCuentaValida(request.resource.data) && id.matches('^[0-9a-f]{64}$')
         && ((rqPrincipal(id) && request.auth != null && rqId() == id && request.resource.data.rol == 'admin') || rqAdmin());
+      allow update: if rqAdmin() && resource.data.rol == 'coordinador' && rqCuentaValida(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['carreras']);
       allow update: if !rqPrincipal(id) && request.resource.data.activo == false
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activo','actualizado']) && rqAdmin();
       allow delete: if false;
@@ -286,7 +288,7 @@ allow update, delete: if false;
     }
     function rqEdicionAdmin() {
       let d = request.resource.data;
-      return rqAdmin() && rqDatos(d) && d.habilitado is bool
+      return rqAdmin() && rqDatos(d) && rqTexto(d.carrera,1,160) && d.habilitado is bool
         && (d.get('modalidadTitulacion','') == resource.data.get('modalidadTitulacion','')
           || (!('modalidadTitulacion' in d) && !('inscripcion' in d))
           || (d.modalidadTitulacion in ['Proyecto Experimental','Artículo Científico','Examen Complexivo']
@@ -306,7 +308,7 @@ allow update, delete: if false;
       allow update: if rqToca(['requisitos','ultimo','tocado','actualizado']) && 'ultimo' in request.resource.data
         && request.resource.data.diff(resource.data).affectedKeys().hasAny(['requisitos','ultimo'])
         && rqCambioEstado(id, rqCuenta(), request.resource.data.ultimo);
-      allow update: if rqToca(['nombre','busca','sede','modalidad','proceso','tocado','habilitado','modalidadTitulacion','inscripcion','ultimo','actualizado']) && rqEdicionAdmin();
+      allow update: if rqToca(['nombre','busca','carrera','sede','modalidad','proceso','tocado','habilitado','modalidadTitulacion','inscripcion','ultimo','actualizado']) && rqEdicionAdmin();
       allow update: if rqToca(['nombre','busca','proceso','tocado','actualizado']) && rqDatos(request.resource.data) && rqCoord(resource.data.carrera);
       allow delete: if false;
     }
@@ -384,6 +386,8 @@ allow update, delete: if false;
       allow update: if rqCursoValido(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activo','cierra'])
         && (rqAdmin() || rqCoord(resource.data.carrera));
+      allow update: if rqAdmin() && rqCursoValido(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['carrera']);
       allow delete: if false;
     }
     function rqRegistroValido(d, curso) {
@@ -399,6 +403,8 @@ allow update, delete: if false;
       allow read: if rqAdmin() || rqCoord(resource.data.carrera);
       allow update: if (rqAdmin() || rqCoord(resource.data.carrera)) && request.resource.data.estado == 'Aprobado'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado','revisadoPor','revisado']);
+      allow update: if rqAdmin() && rqTexto(request.resource.data.carrera,1,160)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['carrera']);
       allow delete: if resource.data.estado == 'Pendiente' && (rqAdmin() || rqCoord(resource.data.carrera));
     }
     // === FIN REQUISITOS JAPÓN ===

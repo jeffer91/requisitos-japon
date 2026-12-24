@@ -1,13 +1,14 @@
 import {db,doc,collection,query,where,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,writeBatch,updateDoc,deleteField,serverTimestamp} from './core/firebase.js';
 import {acceso} from './core/cuentas.js';
 import {requisitos,requisito,situacion,situaciones,estados,estadoDe,completo,porRevisar,areaLista,estadosArea,textoSecretaria,areas,modalidades,requisitosIniciales} from './core/catalogo.js';
-import {expedientes,expediente,listas,guardarListas,cambiarLote,nota,indexar,planes,guardarPlanes,marcarPlan} from './core/datos.js';
+import {expedientes,expediente,listas,guardarListas,cambiarLote,nota,indexar,planes,guardarPlanes,renombrarCarreras,marcarPlan} from './core/datos.js';
 import {norm,limpio,leerFilas,leerLista,idExpediente,nuevoCodigo,derivar,usuarioLimpio} from './core/texto.js';
 import {h,boton,campo,selector,tabla,etiqueta,fecha,decir,mostrarCodigo} from './core/ui.js';
 import {leerArchivo} from './core/excel.js';
 import {copia} from './core/copia.js';
 import {sincronizar} from './sincronia.js';
 import {menu} from './core/menu.js';
+import {OFICIALES,ANTERIORES,cotejar,carreraDe,claveCarrera,proponer} from './core/carreras.js';
 import {validar} from './departamentos/validar.js';
 import {vistaCursos} from './coordinacion/modulo.js';
 const nav=document.getElementById('nav'),vista=document.getElementById('vista');let cuenta,l,pl=[];
@@ -101,12 +102,12 @@ function revisar(matriz,sal){
   const pone=si.filter(q=>base.get(q.cedula).proceso!==plan),otro=pone.filter(q=>base.get(q.cedula).proceso);
   // Una cédula válida puede ser de otra persona: se avisa si los nombres no se parecen.
   const distintos=si.filter(q=>q.nombre&&norm(q.nombre).split(' ').filter(w=>w.length>2&&base.get(q.cedula).busca.split(' ').includes(w)).length<2);
-  const campos=nuevos.map(q=>{const c=selector(l.carreras,q.carrera,'Elige la carrera'),s=selector([...new Set([...l.sedes,'Sin sede'])],q.sede||'Sin sede');c.ariaLabel='Carrera de '+q.nombre;s.ariaLabel='Sede de '+q.nombre;return {q,c,s}});
+  const campos=nuevos.map(q=>{const c=selector(l.carreras,proponer(l.carreras,q.textoCarrera,q.carrera),'Elige la carrera'),s=selector([...new Set([...l.sedes,'Sin sede'])],q.sede||'Sin sede');c.ariaLabel='Carrera de '+q.nombre;s.ariaLabel='Sede de '+q.nombre;return {q,c,s}});
   const total=pone.length+nuevos.length,avisos=(t,xs)=>xs.length?h('div',{className:'aviso-lista'},h('strong',{},t),h('p',{},xs.join('; '))):'';
   sal.replaceChildren(h('p',{className:'total'},h('strong',{},x.filas.length),' estudiantes en el archivo: ',pone.length+' ya están en la base, '+nuevos.length+' son nuevos'+(si.length-pone.length?' y '+(si.length-pone.length)+' ya estaban en este plan':'')+'.'),
     avisos('Repetidos en el archivo (se cuentan una vez)',x.repetidas.map(q=>'fila '+q.fila+', '+q.cedula)),avisos('Cédulas que no son válidas (no se cargan)',x.invalidas.map(q=>'fila '+q.fila+', '+q.cedula)),avisos('Sin nombre y fuera de la base (no se cargan)',sinDatos.map(q=>q.cedula)),
     avisos('El nombre no coincide con la base; revisa la cédula',distintos.map(q=>q.cedula+': '+q.nombre+' / en la base: '+base.get(q.cedula).nombre)),avisos('Pasarán a este plan desde otro',otro.map(q=>base.get(q.cedula).nombre+' ('+base.get(q.cedula).proceso+')')),
-    campos.length?h('div',{},h('h3',{},'Completa los nuevos'),h('p',{className:'tenue'},'La carrera se propone según el archivo. Corrígela si no es correcta.'),tabla(['Cédula','Nombre','En el archivo','Carrera','Sede'],campos.map(({q,c,s})=>[q.cedula,q.nombre,q.textoCarrera,c,s]))):'',
+    campos.length?h('div',{},h('h3',{},'Completa los nuevos'),h('p',{className:'tenue'},'La carrera se propone según el archivo. Si está vacía, elígela: el nombre puede ser de una malla anterior.'),tabla(['Cédula','Nombre','En el archivo','Carrera','Sede'],campos.map(({q,c,s})=>[q.cedula,q.nombre,q.textoCarrera,c,s]))):'',
     total?boton('Cargar '+total+' en «'+plan+'»',async()=>{
       const falta=campos.find(k=>!k.c.value);if(falta){falta.c.focus();throw Error('Elige la carrera de '+falta.q.nombre+'.')}
       const ids=pone.map(q=>base.get(q.cedula).id);
@@ -127,20 +128,20 @@ function carga(){
   const f=h('input',{type:'file',accept:'.xlsx,.xls,.csv'}),sal=h('div');
   vista.replaceChildren(h('h2',{},'Cargar estudiantes a la base'),h('p',{},'Para decir quiénes se titulan, usa «Planes». Aquí solo se agregan o corrigen datos: Excel o CSV con las columnas cedula, nombre (o apellidos y nombres), carrera, periodo, sede y modalidad. Opcionales: correo y celular. El archivo no se guarda.'),campo('Archivo',f),boton('Revisar',async()=>{
     const m=await leerArchivo(f.files[0]);
-    const copia=structuredClone(l),nuevas=[],x=leerFilas(m,copia);
+    const copia=structuredClone(l),nuevas=[],x=leerFilas(m,copia,carreraDe);
     for(const k of ['carreras','periodos','sedes','modalidades'])for(const v of copia[k])if(!l[k].includes(v))nuevas.push(v);
     sal.replaceChildren(h('h3',{},x.filas.length+' filas listas, '+x.errores.length+' con errores'),x.errores.length?h('div',{},h('p',{},'Estas filas no se cargarán. Corrígelas y vuelve a subir el mismo archivo; no se duplicará nadie.'),tabla(['Fila','Cédula','Problema'],x.errores.slice(0,100).map(e=>[e.fila,e.cedula,e.motivo]))):'',nuevas.length?h('p',{},'Valores nuevos que se agregarán a las listas: '+nuevas.join(', ')+'. Si alguno está mal escrito, corrígelo antes.'):'',x.filas.length?boton('Cargar '+x.filas.length+' estudiantes',async()=>{if(!confirm('¿Cargar '+x.filas.length+' estudiantes?'))return;const n=await importar(x.filas,copia);sal.replaceChildren(h('p',{},n.creados+' creados y '+n.actualizados+' actualizados.'),boton('Ver estudiantes',()=>ir('Estudiantes')));decir('Carga terminada.','ok')},'principal'):'',tabla(['Cédula','Nombre','Carrera','Período'],x.filas.slice(0,25).map(y=>[y.cedula,y.nombre,y.carrera,y.periodo])));
   },'principal'),sal);
 }
 // Repetible: los existentes solo actualizan datos personales, nunca requisitos ni inscripción.
 async function importar(lista,nuevas){
-  await copia.actualizar();const hay=new Set(copia.lista.map(r=>r.id));await guardarListas(nuevas);l=nuevas;let creados=0,actualizados=0;
+  await copia.actualizar();const llave=x=>x.cedula+'|'+claveCarrera(x.carrera)+'|'+norm(x.periodo),hay=new Map(copia.lista.map(r=>[llave(r),r.id]));await guardarListas(nuevas);l=nuevas;let creados=0,actualizados=0;
   for(let i=0;i<lista.length;i+=30){
-    const lote=await Promise.all(lista.slice(i,i+30).map(async x=>({...x,id:await idExpediente(x.cedula,x.carrera,x.periodo)})));
+    const lote=await Promise.all(lista.slice(i,i+30).map(async x=>({...x,id:hay.get(llave(x))||await idExpediente(x.cedula,x.carrera,x.periodo),existe:hay.has(llave(x))})));
     const b=writeBatch(db),ahora=serverTimestamp();
-    for(const {id,correo,celular,...x} of lote){indexar(b,x.cedula,id);
+    for(const {id,existe,correo,celular,...x} of lote){indexar(b,x.cedula,id);
       const ref=doc(db,'requisitos_expedientes',id);
-      if(hay.has(id)){b.update(ref,{nombre:x.nombre,busca:norm(x.nombre),sede:x.sede,modalidad:x.modalidad,'tocado.lista':ahora,actualizado:ahora});actualizados++}
+      if(existe){b.update(ref,{nombre:x.nombre,busca:norm(x.nombre),sede:x.sede,modalidad:x.modalidad,'tocado.lista':ahora,actualizado:ahora});actualizados++}
       else{b.set(ref,{...x,busca:norm(x.nombre),requisitos:requisitosIniciales(),habilitado:false,origen:'excel',tocado:{lista:ahora},creado:ahora,actualizado:ahora,por:cuenta.usuario});creados++}
       if(correo||celular)b.set(doc(db,'requisitos_contactos',id),{...(correo&&{correo}),...(celular&&{celular}),actualizado:ahora,por:cuenta.usuario},{merge:true});
     }
@@ -184,9 +185,21 @@ function historial(){
   }
   mas.hidden=true;vista.replaceChildren(h('h2',{},'Historial'),h('div',{className:'linea'},campo('Buscar por cédula',t),boton('Consultar',()=>ver(false),'principal')),sal,mas);return ver(false);
 }
+// Compara las carreras de la base con la oferta publicada por el instituto.
+async function cotejo(){
+  await alDia();const n=new Map();for(const r of copia.lista)n.set(r.carrera,(n.get(r.carrera)||0)+1);for(const c of l.carreras)if(!n.has(c))n.set(c,0);
+  const xs=[...n].map(([nombre,cuantos])=>({nombre,cuantos,...cotejar(nombre)})).sort((a,b)=>a.seguro-b.seguro||b.cuantos-a.cuantos);
+  for(const x of xs){x.s=selector([...new Set([...OFICIALES,...ANTERIORES])].sort((a,b)=>norm(a)<norm(b)?-1:1),x.seguro?x.oficial:'','Dejar como está');x.s.ariaLabel='Nombre oficial de '+x.nombre;x.s.onchange=()=>contar()}
+  const mapa=()=>Object.fromEntries(xs.filter(x=>x.s.value&&x.s.value!==x.nombre).map(x=>[x.nombre,x.s.value])),b=boton('',async()=>{
+    const m=mapa(),k=xs.filter(x=>m[x.nombre]).reduce((a,x)=>a+x.cuantos,0);if(!confirm('Se cambiará el nombre de '+Object.keys(m).length+' carreras en '+k+' estudiantes. ¿Continuar?'))return;
+    const x=await renombrarCarreras(m,copia.lista,l,(i,t)=>decir('Actualizando '+i+' de '+t+'…'));l=x.listas;await copia.actualizar();await cotejo();decir('Listo: '+x.cambiados+' estudiantes con el nombre oficial.','ok')},'principal');
+  const contar=()=>{const m=mapa(),k=xs.filter(x=>m[x.nombre]).reduce((a,x)=>a+x.cuantos,0),c=Object.keys(m).length;b.textContent='Aplicar nombres oficiales ('+c+(c===1?' carrera, ':' carreras, ')+k+' estudiantes)';b.hidden=!c};
+  const estado=x=>x.seguro?(x.nombre===x.oficial?etiqueta('Correcto'):etiqueta('Mismo nombre, otra escritura')):h('div',{},etiqueta('Por confirmar'),h('small',{},x.oficial?'¿Es '+x.oficial+'?':'No está en la oferta actual'));
+  vista.replaceChildren(boton('← Volver',configuracion),h('h2',{},'Carreras y nombres oficiales'),h('p',{className:'tenue'},'Comparadas con la oferta académica de itsjapon.edu.ec. Las que dicen «Por confirmar» no se cambian hasta que elijas un nombre: podrían ser títulos de mallas anteriores.'),tabla(['En la base','Estudiantes','Resultado','Nombre oficial'],xs.map(x=>[x.nombre,x.cuantos,estado(x),x.s])),b);contar();
+}
 function configuracion(){
   const c={};for(const [k,n] of [['carreras','Carreras'],['periodos','Períodos'],['sedes','Sedes'],['modalidades','Modalidades de estudios']])c[k]=[n,h('textarea',{rows:5,value:l[k].join('\n')})];
-  vista.replaceChildren(h('h2',{},'Configuración'),h('p',{className:'tenue'},'Un valor por línea. El Excel las completa solo. Cambiar un nombre aquí no modifica a los estudiantes ya cargados.'),...Object.values(c).map(([n,t])=>campo(n,t)),h('p',{},h('a',{href:'https://console.firebase.google.com/project/japon-49890/firestore/databases/-default-/usage',target:'_blank',rel:'noopener'},'Ver el consumo de Firebase')),boton('Guardar listas',async()=>{const x={};for(const k in c){const v=c[k][1].value.split('\n').map(limpio).filter(Boolean);x[k]=v.filter((a,i)=>v.findIndex(b=>norm(a)===norm(b))===i)}await guardarListas(x);l=x;configuracion();decir('Listas guardadas.','ok')},'principal'),h('h3',{},'Requisitos'),tabla(['N.º','Requisito','Etapa','Valida'],requisitos.map(q=>[q.orden,q.nombre,q.etapa,q.doble?areas[q.area]+' y Secretaría':'Secretaría'])));
+  vista.replaceChildren(h('h2',{},'Configuración'),boton('Cotejar carreras con el ITS Japón',cotejo),h('p',{className:'tenue'},'Un valor por línea. El Excel las completa solo. Cambiar un nombre aquí no modifica a los estudiantes ya cargados.'),...Object.values(c).map(([n,t])=>campo(n,t)),h('p',{},h('a',{href:'https://console.firebase.google.com/project/japon-49890/firestore/databases/-default-/usage',target:'_blank',rel:'noopener'},'Ver el consumo de Firebase')),boton('Guardar listas',async()=>{const x={};for(const k in c){const v=c[k][1].value.split('\n').map(limpio).filter(Boolean);x[k]=v.filter((a,i)=>v.findIndex(b=>norm(a)===norm(b))===i)}await guardarListas(x);l=x;configuracion();decir('Listas guardadas.','ok')},'principal'),h('h3',{},'Requisitos'),tabla(['N.º','Requisito','Etapa','Valida'],requisitos.map(q=>[q.orden,q.nombre,q.etapa,q.doble?areas[q.area]+' y Secretaría':'Secretaría'])));
 }
 let ir;
 acceso({nodo:document.getElementById('login'),titulo:'Acceso de administración',aceptar:c=>c.rol==='admin',async alEntrar(c,salir){

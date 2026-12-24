@@ -3,6 +3,7 @@ import {db,doc,collection,query,getDocsFromServer,getDocFromServer,getCountFromS
 import {requisitosIniciales} from './core/catalogo.js';
 import {copia} from './core/copia.js';
 import {guardarListas,indexar} from './core/datos.js';
+import {carreraDe} from './core/carreras.js';
 import {norm,limpio,canon,idExpediente} from './core/texto.js';
 export function convertir(perfiles,conExpediente,listas){
   const nuevos=[],omitidos=[];
@@ -10,7 +11,7 @@ export function convertir(perfiles,conExpediente,listas){
     if(conExpediente.has(p.id))continue;
     const x={cedula:p.id,nombre:limpio((p.apellidos||'')+' '+(p.nombres||'')).toUpperCase().slice(0,120)};
     if(!/^\d{10}$/.test(p.id)||!x.nombre||!limpio(p.carrera)){omitidos.push(p.id);continue}
-    for(const [k,l,falta] of [['carrera','carreras',''],['periodo','periodos','Sin período'],['sede','sedes','Sin sede'],['modalidad','modalidades','Sin definir']]){x[k]=canon(listas[l],limpio(p[k])||falta);if(!listas[l].includes(x[k]))listas[l].push(x[k])}
+    for(const [k,l,falta] of [['carrera','carreras',''],['periodo','periodos','Sin período'],['sede','sedes','Sin sede'],['modalidad','modalidades','Sin definir']]){x[k]=(k==='carrera'?carreraDe:canon)(listas[l],limpio(p[k])||falta);if(!listas[l].includes(x[k]))listas[l].push(x[k])}
     nuevos.push(x);
   }
   return {nuevos,omitidos};
