@@ -38,7 +38,7 @@ const alEscribir=(t,fn)=>{let k;t.oninput=()=>{clearTimeout(k);k=setTimeout(fn,1
 const filtroLista={texto:'',carrera:'',periodo:''};
 async function estudiantes(){
   await alDia();const f=filtroLista,t=h('input',{type:'search',value:f.texto,placeholder:'Cédula, nombre o apellido'}),ca=selector(l.carreras,f.carrera,'Todas'),pe=selector(l.periodos,f.periodo,'Todos'),sal=h('div'),n=h('p',{className:'tenue'});
-  const ver=()=>{Object.assign(f,{texto:t.value,carrera:ca.value,periodo:pe.value});const r=filtrar(f);n.textContent=r.length+' de '+copia.lista.length+' estudiantes';paginado(sal,r,x=>tabla(['Cédula','Nombre','Carrera','Período','Avance',''],x.map(r=>[r.cedula,r.nombre,r.carrera,r.periodo,requisitos.filter(c=>completo(r,c)).length+' de 12',boton('Abrir',()=>ficha(r.id))])))};
+  const ver=()=>{Object.assign(f,{texto:t.value,carrera:ca.value,periodo:pe.value});const r=filtrar(f);n.textContent=r.length+' de '+copia.lista.length+' estudiantes';paginado(sal,r,x=>tabla(['Cédula','Nombre','Carrera','Período','Avance',''],x.map(r=>[r.cedula,r.nombre,r.carrera,r.periodo,requisitos.filter(c=>completo(r,c)).length+' de '+requisitos.length,boton('Abrir',()=>ficha(r.id))])))};
   alEscribir(t,ver);ca.onchange=pe.onchange=ver;
   vista.replaceChildren(h('h2',{},'Estudiantes ('+copia.lista.length+')'),h('div',{className:'linea'},campo('Buscar',t),campo('Carrera',ca),campo('Período',pe)),n,sal,h('details',{},h('summary',{},'Opciones de datos'),boton('Traer nuevos de Firebase',async()=>{await traer(true);await estudiantes()}),boton('Volver a descargar todo',async()=>{if(!confirm('Gasta una lectura por estudiante. Úsalo solo si algo no coincide. ¿Continuar?'))return;const k=await copia.recargar();await estudiantes();decir(k+' expedientes descargados.','ok')})));ver();
 }
@@ -63,7 +63,7 @@ async function ficha(id,volver=()=>estudiantes()){
     h('h3',{},'Requisitos'),tabla(['Requisito','Valida','Estado','Cambiar'],cambios));
 }
 
-// Panel de control: cada estudiante con sus 12 requisitos como indicadores pequeños.
+// Panel de control: cada estudiante con sus requisitos como indicadores pequeños.
 const VER={todos:['Todos'],si:['Ya lo tienen',completo],no:['No lo tienen',(r,c)=>!completo(r,c)],
   area:['Falta que apruebe el área',(r,c)=>estadoDe(r,c.codigo,'area')!=='Aprobado'],sec:['Pendientes de revisión por Secretaría',porRevisar],mal:['Rechazados',(r,c)=>situacion(r,c)==='rechazado']};
 const filtroControl={texto:'',carrera:'',periodo:'',req:'PPP',ver:'todos'};
@@ -71,7 +71,7 @@ function indicador(r,c){const k=situacion(r,c),[s,t]=situaciones[k];return h('sp
 async function control(){
   await alDia();
   const f=filtroControl,t=h('input',{type:'search',value:f.texto,placeholder:'Cédula, nombre o apellido'}),ca=selector(l.carreras,f.carrera,'Todas'),pe=selector(l.periodos,f.periodo,'Todos'),re=selector(requisitos.map(c=>[c.codigo,c.codigo+' · '+c.nombre]),f.req),ve=h('select'),resumen=h('div',{className:'resumen'}),lista=h('div'),n=h('p',{className:'tenue'});
-  const fila=r=>h('div',{className:'fila'},h('div',{},h('button',{type:'button',className:'enlace',onclick:()=>ficha(r.id,control).catch(e=>decir(e.message,'error'))},r.nombre),h('small',{},[r.cedula,r.carrera,r.periodo].join(' · '))),h('div',{className:'inds'},requisitos.map(c=>{const i=indicador(r,c);if(c.codigo===f.req)i.classList.add('elegido');return i})),h('span',{className:'avance'},requisitos.filter(c=>completo(r,c)).length+'/12'));
+  const fila=r=>h('div',{className:'fila'},h('div',{},h('button',{type:'button',className:'enlace',onclick:()=>ficha(r.id,control).catch(e=>decir(e.message,'error'))},r.nombre),h('small',{},[r.cedula,r.carrera,r.periodo].join(' · '))),h('div',{className:'inds'},requisitos.map(c=>{const i=indicador(r,c);if(c.codigo===f.req)i.classList.add('elegido');return i})),h('span',{className:'avance'},requisitos.filter(c=>completo(r,c)).length+'/'+requisitos.length));
   function ver(){
     const c=requisito(re.value),v=ve.value||f.ver;ve.replaceChildren(...Object.entries(VER).filter(([k])=>c.doble||!['area','sec'].includes(k)).map(([k,[x]])=>h('option',{value:k},x)));ve.value=[...ve.options].some(o=>o.value===v)?v:'todos';
     Object.assign(f,{texto:t.value,carrera:ca.value,periodo:pe.value,req:re.value,ver:ve.value});

@@ -28,7 +28,7 @@ const dueno=id('principal');
 const poner=f=>env.withSecurityRulesDisabled(async x=>{const r=doc(x.firestore(),'requisitos_expedientes',EXP),d=(await getDoc(r)).data();f(d);await setDoc(r,d)});
 const leer=async()=>{let d;await env.withSecurityRulesDisabled(async x=>{d=(await getDoc(doc(x.firestore(),'requisitos_expedientes',EXP))).data()});return d};
 test('toda operación legítima cabe en los límites de Firebase',async()=>{
-  const llenar=(area,sec)=>poner(d=>{for(const k in d.requisitos){if('area' in d.requisitos[k])d.requisitos[k].area=area;d.requisitos[k].secretaria=sec}});
+  const llenar=(area,sec)=>poner(d=>{for(const k in d.requisitos){if(k==='AD')continue;if('area' in d.requisitos[k])d.requisitos[k].area=area;d.requisitos[k].secretaria=sec}});
   for(const u of ['adm','por-area']){await llenar('Pendiente','Pendiente');for(const [c,a] of [['ING','ing'],['EM','med']])for(const e of ['Aprobado','Rechazado','Pendiente'])await assertSucceeds(cambio(u==='adm'?u:a,c,'area',e,{motivo:'x'}))}
   for(const u of ['adm','sec']){await llenar('Aprobado','Aprobado');await poner(d=>{d.requisitos.C.secretaria='Pendiente'});await assertSucceeds(cambio(u,'C','secretaria','Aprobado'));await assertSucceeds(cambio(u,'C','secretaria','Rechazado',{motivo:'x'}))}
   // cambio del área con todo aprobado: reabre Secretaría y carpeta; sin reabrir, se niega

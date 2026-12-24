@@ -1,5 +1,7 @@
 // Funciones puras, sin Firebase: se prueban con Node.
 export const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+// «TECNOLOGIA SUPERIOR EN MARKETING» se lee mejor como «Tecnologia Superior en Marketing».
+export const legible=t=>limpio(t).toLowerCase().split(' ').map((x,i)=>i&&/^(de|del|la|las|los|el|en|y)$/.test(x)?x:x.charAt(0).toUpperCase()+x.slice(1)).join(' ');
 export const limpio=s=>String(s??'').replace(/\s+/g,' ').trim();
 // Excel suele borrar el cero inicial: 9 dígitos se completan a 10.
 export function cedula(v){const d=String(v??'').replace(/[\s.-]/g,'');return /^\d{9}$/.test(d)?'0'+d:d}

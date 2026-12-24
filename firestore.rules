@@ -242,9 +242,10 @@ allow update, delete: if false;
       return {'AD':{'secretaria':'Sin verificar'},'COM':rqDosSin(),'MC':rqDosSin(),'PPP':rqDosSin(),'BC':rqDosSin(),'ING':rqDosSin(),
         'EJ':rqDosSin(),'TIT':rqDosSin(),'AL':rqDosSin(),'EM':rqDosSin(),'CNA':rqDosSin(),'C':{'secretaria':'Sin verificar'}};
     }
+    // AD (Actualización de datos) ya no se exige.
     // Secretaría solo puede estar Aprobada si el área aprobó, así que basta con revisar Secretaría.
     function rqCompletos(r) {
-      return r.AD.secretaria == 'Aprobado' && r.COM.secretaria == 'Aprobado' && r.MC.secretaria == 'Aprobado'
+      return r.COM.secretaria == 'Aprobado' && r.MC.secretaria == 'Aprobado'
         && r.PPP.secretaria == 'Aprobado' && r.BC.secretaria == 'Aprobado' && r.ING.secretaria == 'Aprobado'
         && r.EJ.secretaria == 'Aprobado' && r.TIT.secretaria == 'Aprobado' && r.AL.secretaria == 'Aprobado'
         && r.EM.secretaria == 'Aprobado' && r.CNA.secretaria == 'Aprobado';
