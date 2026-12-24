@@ -10,7 +10,7 @@ const GRUPOS=[['rechazado','Necesita tu atención'],['secretaria','En revisión 
 const donde=c=>c.doble?areas[c.area]:'Secretaría';
 function detalle(r,c,k){
   if(k==='completo')return 'Aprobado';
-  if(k==='secretaria')return donde(c)+' ya lo aprobó';
+  if(k==='secretaria')return estadoDe(r,c.codigo,'area')==='No aplica'?donde(c)+' indicó que no aplica':donde(c)+' ya lo aprobó';
   if(k==='rechazado'){const x=['area','secretaria'].filter(q=>(q==='secretaria'||c.doble)&&estadoDe(r,c.codigo,q)==='Rechazado').map(q=>q==='area'?areas[c.area]:'Secretaría');return 'Acércate a '+x.join(' y a ')+' para conocer el motivo'}
   if(c.codigo==='C')return 'Al final, cuando completes lo demás';
   return (k==='pendiente'?'En trámite en ':'Se valida en ')+donde(c);

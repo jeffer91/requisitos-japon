@@ -211,7 +211,7 @@ allow update, delete: if false;
     }
     function rqAreas() {
       return {'AD':'secretaria','COM':'titulacion','MC':'academico','PPP':'practicas','BC':'vinculacion','ING':'ingles',
-        'EJ':'ejes','TIT':'titulacion','AL':'biblioteca','EM':'medico','CNA':'financiero','C':'secretaria'};
+        'EJ':'ejes','DEP':'deportes','TIT':'titulacion','AL':'biblioteca','EM':'medico','CNA':'financiero','C':'secretaria'};
     }
     function rqEstados() { return ['Sin verificar','Pendiente','Aprobado','Rechazado']; }
     function rqTexto(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
@@ -240,38 +240,33 @@ allow update, delete: if false;
     function rqDosSin() { return {'area':'Sin verificar','secretaria':'Sin verificar'}; }
     function rqInicial() {
       return {'AD':{'secretaria':'Sin verificar'},'COM':rqDosSin(),'MC':rqDosSin(),'PPP':rqDosSin(),'BC':rqDosSin(),'ING':rqDosSin(),
-        'EJ':rqDosSin(),'TIT':rqDosSin(),'AL':rqDosSin(),'EM':rqDosSin(),'CNA':rqDosSin(),'C':{'secretaria':'Sin verificar'}};
+        'EJ':rqDosSin(),'DEP':rqDosSin(),'TIT':rqDosSin(),'AL':rqDosSin(),'EM':rqDosSin(),'CNA':rqDosSin(),'C':{'secretaria':'Sin verificar'}};
     }
     // AD (Actualización de datos) ya no se exige.
     // Secretaría solo puede estar Aprobada si el área aprobó, así que basta con revisar Secretaría.
     function rqCompletos(r) {
       return r.COM.secretaria == 'Aprobado' && r.MC.secretaria == 'Aprobado'
         && r.PPP.secretaria == 'Aprobado' && r.BC.secretaria == 'Aprobado' && r.ING.secretaria == 'Aprobado'
-        && r.EJ.secretaria == 'Aprobado' && r.TIT.secretaria == 'Aprobado' && r.AL.secretaria == 'Aprobado'
+        && r.EJ.secretaria == 'Aprobado' && r.get('DEP',rqDosSin()).secretaria == 'Aprobado' && r.TIT.secretaria == 'Aprobado' && r.AL.secretaria == 'Aprobado'
         && r.EM.secretaria == 'Aprobado' && r.CNA.secretaria == 'Aprobado';
     }
-    // Todo cambio deja, en la misma operación, su historial y (si es rechazo) el motivo.
+    // Todo cambio deja, en la misma operación, su historial. Uno solo puede cubrir a muchos estudiantes.
     function rqAuditado(id, u, anterior, nuevo) {
       let hist = getAfter(/databases/$(database)/documents/requisitos_historial/$(u.hist)).data;
-      return hist.expediente == id && hist.codigo == u.codigo && hist.rol == u.rol && hist.fecha == request.time
-        && hist.anterior == anterior && hist.nuevo == nuevo
-        && (nuevo != 'Rechazado' || rqMotivo(id + '_' + u.codigo + '_' + u.rol));
-    }
-    function rqMotivo(nota) {
-      let motivo = getAfter(/databases/$(database)/documents/requisitos_notas/$(nota)).data;
-      return motivo.texto.size() > 0 && motivo.fecha == request.time;
+      return hist.antes[id] == anterior && hist.nuevo == nuevo && hist.codigo == u.codigo && hist.rol == u.rol
+        && hist.fecha == request.time && (nuevo != 'Rechazado' || hist.observacion.size() > 0);
     }
     // a: requisito antes; n: después. Solo los de doble validación tienen el campo 'area'.
     // Si el área cambia algo que Secretaría ya aprobó, vuelve a Pendiente.
     function rqCambioArea(yo, a, n, c) {
       return 'area' in a && (yo.rol == 'admin' || (yo.rol == 'area' && yo.area == rqAreas()[c]))
-        && n.area in rqEstados() && n.keys().hasOnly(['area','secretaria'])
-        && n.secretaria == (n.area != a.area && a.secretaria == 'Aprobado' ? 'Pendiente' : a.secretaria);
+        && (n.area == 'No aplica' || n.area in rqEstados()) && n.keys().hasOnly(['area','secretaria'])
+        && n.secretaria == (a.secretaria == 'Rechazado' || (n.area != a.area && a.secretaria == 'Aprobado') ? 'Pendiente' : a.secretaria);
     }
     function rqCambioSecretaria(yo, a, n, c) {
       return (yo.rol == 'admin' || (yo.rol == 'area' && yo.area == 'secretaria')) && n.secretaria in rqEstados()
         && n.diff(a).affectedKeys().hasOnly(['secretaria'])
-        && (n.secretaria != 'Aprobado' || !('area' in n) || n.area == 'Aprobado')
+        && (n.secretaria != 'Aprobado' || !('area' in n) || n.area in ['Aprobado','No aplica'])
         && (n.secretaria != 'Aprobado' || c != 'C' || rqCompletos(request.resource.data.requisitos));
     }
     // La carpeta solo está aprobada con todo completo: si otro requisito deja de estarlo, se reabre.
@@ -281,11 +276,13 @@ allow update, delete: if false;
     function rqCambioEstado(id, yo, u) {
       let a = resource.data.requisitos;
       let n = request.resource.data.requisitos;
-      return yo.activo == true && n.diff(a).affectedKeys().hasOnly([u.codigo,'C']) && rqCarpeta(a, n, u.codigo)
+      // DEP se agregó después: los expedientes anteriores no lo tienen.
+      let previo = a.get(u.codigo, rqDosSin());
+      return yo.activo == true && u.codigo in rqAreas() && n.diff(a).affectedKeys().hasOnly([u.codigo,'C']) && rqCarpeta(a, n, u.codigo)
         && (u.rol == 'area'
-          ? rqCambioArea(yo, a[u.codigo], n[u.codigo], u.codigo)
-          : u.rol == 'secretaria' && rqCambioSecretaria(yo, a[u.codigo], n[u.codigo], u.codigo))
-        && rqAuditado(id, u, a[u.codigo][u.rol], n[u.codigo][u.rol]);
+          ? rqCambioArea(yo, previo, n[u.codigo], u.codigo)
+          : u.rol == 'secretaria' && rqCambioSecretaria(yo, previo, n[u.codigo], u.codigo))
+        && rqAuditado(id, u, previo[u.rol], n[u.codigo][u.rol]);
     }
     function rqEdicionAdmin() {
       let d = request.resource.data;
@@ -301,17 +298,22 @@ allow update, delete: if false;
       allow get: if true;
       allow list: if rqPersonal();
       allow create: if id.matches('^[0-9]{10}-[0-9a-f]{10}$') && id.split('-')[0] == request.resource.data.cedula
-        && request.resource.data.keys().hasOnly(['cedula','nombre','busca','carrera','periodo','sede','modalidad','requisitos','proceso','habilitado','origen','creado','actualizado','por'])
+        && request.resource.data.keys().hasOnly(['cedula','nombre','busca','carrera','periodo','sede','modalidad','requisitos','proceso','tocado','habilitado','origen','creado','actualizado','por'])
         && rqDatos(request.resource.data) && rqTexto(request.resource.data.carrera,1,160) && rqTexto(request.resource.data.periodo,1,80)
         && request.resource.data.requisitos == rqInicial() && request.resource.data.habilitado == false
         && (rqAdmin() || rqCoord(request.resource.data.carrera));
       // Cada tipo de cambio se decide por los campos tocados, antes de consultar la cuenta.
-      allow update: if rqToca(['requisitos','ultimo','actualizado']) && 'ultimo' in request.resource.data
+      allow update: if rqToca(['requisitos','ultimo','tocado','actualizado']) && 'ultimo' in request.resource.data
         && request.resource.data.diff(resource.data).affectedKeys().hasAny(['requisitos','ultimo'])
         && rqCambioEstado(id, rqCuenta(), request.resource.data.ultimo);
-      allow update: if rqToca(['nombre','busca','sede','modalidad','proceso','habilitado','modalidadTitulacion','inscripcion','ultimo','actualizado']) && rqEdicionAdmin();
-      allow update: if rqToca(['nombre','busca','proceso','actualizado']) && rqDatos(request.resource.data) && rqCoord(resource.data.carrera);
+      allow update: if rqToca(['nombre','busca','sede','modalidad','proceso','tocado','habilitado','modalidadTitulacion','inscripcion','ultimo','actualizado']) && rqEdicionAdmin();
+      allow update: if rqToca(['nombre','busca','proceso','tocado','actualizado']) && rqDatos(request.resource.data) && rqCoord(resource.data.carrera);
       allow delete: if false;
+    }
+    function rqHistorialReal(id, d) {
+      let primero = 'expediente' in d ? d.expediente : d.expedientes[0];
+      return ('expediente' in d || (d.expedientes.size() <= 400 && d.antes.keys().hasOnly(d.expedientes)))
+        && getAfter(/databases/$(database)/documents/requisitos_expedientes/$(primero)).data.ultimo.hist == id;
     }
     function rqFirma(yo, d) {
       return yo.activo == true && yo.rol in ['admin','area'] && d.usuario == yo.usuario && d.nombre == yo.nombre;
@@ -326,10 +328,10 @@ allow update, delete: if false;
     }
     match /requisitos_historial/{id} {
       allow read: if rqAdmin() || rqArea('secretaria');
-      allow create: if request.resource.data.keys().hasOnly(['expediente','codigo','rol','anterior','nuevo','observacion','usuario','nombre','fecha'])
+      allow create: if request.resource.data.keys().hasOnly(['expediente','anterior','expedientes','antes','codigo','rol','nuevo','observacion','usuario','nombre','fecha'])
         && rqFirma(rqCuenta(), request.resource.data)
         && request.resource.data.fecha == request.time && rqTexto(request.resource.data.observacion,0,500)
-        && getAfter(/databases/$(database)/documents/requisitos_expedientes/$(request.resource.data.expediente)).data.ultimo.hist == id;
+        && rqHistorialReal(id, request.resource.data);
       allow update, delete: if false;
     }
     // Motivos aparte del expediente: un área no lee los de otra (por ejemplo, los médicos).
@@ -357,11 +359,11 @@ allow update, delete: if false;
     match /estutit_encuesta_perfiles/{cedula} {
       allow list: if rqAdmin();
     }
-    // Período cuya lista de titulación revisan las áreas.
-    match /requisitos_config/proceso {
+    // Planes de titulación y cuáles están en revisión.
+    match /requisitos_config/proceso { allow get: if rqPersonal(); }
+    match /requisitos_config/planes {
       allow get: if rqPersonal();
-      allow create, update: if rqAdmin() && request.resource.data.keys().hasOnly(['activo','periodos'])
-        && rqTexto(request.resource.data.activo,0,80) && request.resource.data.periodos is list;
+      allow create, update: if rqAdmin() && request.resource.data.keys().hasOnly(['lista']) && request.resource.data.lista is list && request.resource.data.lista.size() <= 100;
     }
     match /requisitos_config/sincronia {
       allow get: if rqAdmin();

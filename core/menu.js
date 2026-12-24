@@ -7,6 +7,7 @@ const TRAZOS={
   inscripciones:'M9 4H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M9 3h6v4H9zM9 14l2 2 4-4',
   control:'M4 6l1.5 1.5L8 5M4 13l1.5 1.5L8 12M4 20l1.5 1.5L8 19M12 6h8M12 13h8M12 20h8',
   estadisticas:'M4 20h16M7 20v-7M12 20V5M17 20v-10',
+  modalidad:'M4 19V6a2 2 0 0 1 2-2h12v16H6a2 2 0 0 1-2-2 2 2 0 0 1 2-2h12M9 8h5',
   historial:'M4 5v5h5M4.5 10a8 8 0 1 1-.5 4M12 8v5l3 2',
   usuarios:'M15 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-1a6 6 0 0 1 6-6h1M18 14v6M15 17h6',
   portales:'M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1',

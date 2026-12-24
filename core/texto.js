@@ -30,6 +30,30 @@ export async function derivar(usuario,codigo){
   return {correo,contrasena:h.slice(40,88),llave:h.slice(88,120),id:await sha256(correo)};
 }
 const ALIAS={cedula:['cedula','identificacion','numero de cedula','ci','documento'],nombre:['nombre','nombre completo','estudiante','apellidos y nombres','nombres y apellidos'],nombres:['nombres'],apellidos:['apellidos'],carrera:['carrera'],periodo:['periodo','periodo academico'],sede:['sede','campus'],modalidad:['modalidad','modalidad de estudios'],correo:['correo','email','correo electronico','correo institucional','correo personal'],celular:['celular','telefono','whatsapp']};
+// Lista para un plan. Tolera filas con columnas corridas: carrera, sede y correo se buscan por su contenido.
+const COMUNES=new Set(['tecnologia','tecnologico','tecnico','superior','tecnica','carrera']);
+const palabras=t=>norm(t).split(/[^a-z0-9]+/).filter(x=>x.length>4&&!COMUNES.has(x));
+export function parecida(v,lista){
+  const p=palabras(v);if(!p.length||String(v).includes('@'))return '';
+  const e=lista.find(x=>norm(x)===norm(v));if(e)return e;
+  const n=lista.map(x=>{const q=palabras(x);return [x,p.filter(y=>q.includes(y)).length*10-q.length]}).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
+  return n.length&&(n.length===1||n[0][1]>n[1][1])?n[0][0]:'';
+}
+export function leerLista(matriz,{carreras=[],sedes=[]}={}){
+  const ini=matriz.findIndex(f=>f.some(c=>ALIAS.cedula.includes(norm(c))));if(ini<0)throw Error('No encontré una columna llamada "cedula".');
+  const col={};matriz[ini].forEach((t,i)=>{for(const k in ALIAS)if(!(k in col)&&ALIAS[k].includes(norm(t)))col[k]=i});
+  const filas=[],invalidas=[],repetidas=[],vistas=new Set();
+  matriz.slice(ini+1).forEach((f,i)=>{
+    const v=k=>k in col?limpio(f[col[k]]):'',fila=ini+i+2,ced=cedula(v('cedula'));if(!ced&&!v('apellidos')&&!v('nombre'))return;
+    if(!cedulaValida(ced)){invalidas.push({fila,cedula:ced||'vacía'});return}
+    if(vistas.has(ced)){repetidas.push({fila,cedula:ced});return}vistas.add(ced);
+    const cerca='carrera' in col?f.slice(col.carrera,col.carrera+3):[],correos=f.map(x=>limpio(x).toLowerCase()).filter(correoValido),tel=celular(v('celular'));
+    let carrera='',visto='';for(const x of cerca)if(!carrera){carrera=parecida(x,carreras);if(carrera)visto=limpio(x)}
+    const lugar='sede' in col?f.slice(Math.max(0,col.sede-1),col.sede+1).map(limpio).filter(Boolean):[]; // solo cerca de su columna: otras hablan de dónde está la carpeta
+    filas.push({fila,cedula:ced,nombre:(v('nombre')||limpio(v('apellidos')+' '+v('nombres'))).toUpperCase().slice(0,120),carrera,textoCarrera:visto||limpio(cerca.find(x=>limpio(x)&&!String(x).includes('@'))||''),sede:lugar.map(x=>parecida(x,sedes)||sedes.find(y=>norm(y)===norm(x))).find(Boolean)||'',correo:correos[0]||'',celular:celularValido(tel)?tel:''});
+  });
+  return {filas,invalidas,repetidas};
+}
 // Solo la columna de cédulas de una hoja, sin repetidas.
 export function leerCedulas(matriz){
   const ini=matriz.findIndex(f=>f.some(c=>ALIAS.cedula.includes(norm(c))));if(ini<0)throw Error('No encontré una columna llamada "cedula".');

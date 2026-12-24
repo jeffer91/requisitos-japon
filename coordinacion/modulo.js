@@ -1,7 +1,7 @@
 // Cursos con QR y aprobación de registros. Lo usan Coordinación y Administración.
 import {db,doc,collection,query,where,getDocsFromServer,getDocFromServer,writeBatch,setDoc,updateDoc,deleteDoc,serverTimestamp,Timestamp} from '../core/firebase.js';
 import {requisitosIniciales} from '../core/catalogo.js';
-import {expediente,indexar,listas} from '../core/datos.js';
+import {expediente,indexar,listas,planes} from '../core/datos.js';
 import {idExpediente,norm} from '../core/texto.js';
 import {h,boton,campo,selector,tabla,etiqueta,fecha,decir} from '../core/ui.js';
 import qrcode from '../vendor/qrcode.mjs';
@@ -24,9 +24,10 @@ export async function comparar(r){
 }
 export async function aprobar(cuenta,r){
   const x=await comparar(r),b=writeBatch(db),ref=doc(db,'requisitos_expedientes',x.id),ahora=serverTimestamp();
-  // Quien se registra por QR entra a la lista de titulación del período de su curso.
-  if(x.e)b.update(ref,{...(norm(x.e.nombre)!==norm(r.nombre)&&{nombre:r.nombre,busca:norm(r.nombre)}),proceso:r.periodo,actualizado:ahora});
-  else b.set(ref,{cedula:r.cedula,nombre:r.nombre,busca:norm(r.nombre),carrera:r.carrera,periodo:r.periodo,sede:r.sede,modalidad:r.modalidad,proceso:r.periodo,requisitos:requisitosIniciales(),habilitado:false,origen:'qr',creado:ahora,actualizado:ahora,por:cuenta.usuario});
+  // Quien se registra por QR entra al primer plan en revisión; si no hay, al período de su curso.
+  const plan=x.e?.proceso||(await planes()).find(p=>p.activo)?.nombre||r.periodo;
+  if(x.e)b.update(ref,{...(norm(x.e.nombre)!==norm(r.nombre)&&{nombre:r.nombre,busca:norm(r.nombre)}),proceso:plan,'tocado.lista':ahora,actualizado:ahora});
+  else b.set(ref,{cedula:r.cedula,nombre:r.nombre,busca:norm(r.nombre),carrera:r.carrera,periodo:r.periodo,sede:r.sede,modalidad:r.modalidad,proceso:plan,tocado:{lista:ahora},requisitos:requisitosIniciales(),habilitado:false,origen:'qr',creado:ahora,actualizado:ahora,por:cuenta.usuario});
   b.set(doc(db,'requisitos_contactos',x.id),{correo:r.correo,celular:r.celular,actualizado:ahora,por:cuenta.usuario});
   indexar(b,r.cedula,x.id);
   b.update(doc(db,'requisitos_registros',r.id),{estado:'Aprobado',revisadoPor:cuenta.usuario,revisado:ahora});await b.commit();

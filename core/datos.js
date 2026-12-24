@@ -1,5 +1,5 @@
-import {db,doc,collection,query,where,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,runTransaction,writeBatch,deleteField,arrayUnion,serverTimestamp,setDoc} from './firebase.js';
-import {requisito,estadoDe,faltantesParaCarpeta} from './catalogo.js';
+import {db,doc,collection,query,where,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,writeBatch,deleteField,arrayUnion,serverTimestamp,setDoc} from './firebase.js';
+import {requisito,areaLista,faltantesParaCarpeta} from './catalogo.js';
 import {norm,limpio,idExpediente,cedula as aCedula} from './texto.js';
 export const POR_PAGINA=25;
 const fila=d=>({id:d.id,...d.data()});
@@ -16,36 +16,53 @@ export async function expedientes(f={},cursor=null,tam=POR_PAGINA){
 }
 export const expediente=async id=>{const s=await getDocFromServer(doc(db,'requisitos_expedientes',id));return s.exists()?fila(s):null};
 export const nota=async(id,codigo,rol)=>{const s=await getDocFromServer(doc(db,'requisitos_notas',id+'_'+codigo+'_'+rol));return s.exists()?s.data().texto:''};
-export async function cambiarEstado(cuenta,id,codigo,rol,nuevo,texto){
-  const c=requisito(codigo),ref=doc(db,'requisitos_expedientes',id),hist=doc(collection(db,'requisitos_historial'));texto=texto.trim();
-  if(nuevo==='Rechazado'&&!texto)throw Error('Escribe el motivo del rechazo.');
-  return runTransaction(db,async tx=>{
-    const s=await tx.get(ref);if(!s.exists())throw Error('El expediente ya no existe.');
-    const r=fila(s),anterior=estadoDe(r,codigo,rol),req=structuredClone(r.requisitos);
-    if(rol==='secretaria'&&nuevo==='Aprobado'){
-      if(c.doble&&estadoDe(r,codigo,'area')!=='Aprobado')throw Error('Primero debe aprobar el área responsable.');
-      if(codigo==='C'){const f=faltantesParaCarpeta(r);if(f.length)throw Error('La carpeta se aprueba al final. Faltan: '+f.map(x=>x.nombre).join(', ')+'.')}
+// Cómo queda un expediente tras el cambio, o el motivo por el que no se puede.
+export function siguiente(r,c,rol,nuevo){
+  const q=structuredClone(r.requisitos),x=q[c.codigo]={...(c.doble&&{area:'Sin verificar'}),secretaria:'Sin verificar',...q[c.codigo]},antes=x[rol];
+  if(rol==='secretaria'&&nuevo==='Aprobado'){
+    if(c.doble&&!areaLista(r,c))return {error:'Primero debe aprobar el área responsable.'};
+    if(c.codigo==='C'){const f=faltantesParaCarpeta(r);if(f.length)return {error:'La carpeta se aprueba al final. Faltan: '+f.map(y=>y.nombre).join(', ')+'.'}}
+  }
+  x[rol]=nuevo;if(rol==='area'&&(x.secretaria==='Rechazado'||x.secretaria==='Aprobado'&&antes!==nuevo))x.secretaria='Pendiente';
+  if(c.codigo!=='C'&&q.C.secretaria==='Aprobado'&&x.secretaria!=='Aprobado')q.C={secretaria:'Pendiente'};
+  return {antes,r:{...r,requisitos:q}};
+}
+// Guarda el mismo cambio para uno o muchos con un solo historial: una escritura por estudiante más una por grupo.
+export async function cambiarLote(cuenta,filas,codigo,rol,nuevo,texto='',avance=()=>{}){
+  const c=requisito(codigo);texto=texto.trim();if(nuevo==='Rechazado'&&!texto)throw Error('Escribe el motivo.');
+  const hechos=[],tam=texto?200:400;
+  const escribir=async lote=>{
+    const xs=lote.map(r=>siguiente(r,c,rol,nuevo));if(xs.length===1&&xs[0].error)throw Error(xs[0].error);
+    const ok=xs.filter(x=>!x.error);if(!ok.length)return [];
+    const b=writeBatch(db),h=doc(collection(db,'requisitos_historial')),t=serverTimestamp();
+    for(const {r} of ok){
+      b.update(doc(db,'requisitos_expedientes',r.id),{['requisitos.'+codigo]:r.requisitos[codigo],'requisitos.C':r.requisitos.C,ultimo:{codigo,rol,hist:h.id},['tocado.'+c.area]:t,'tocado.secretaria':t,actualizado:t});
+      if(texto)b.set(doc(db,'requisitos_notas',r.id+'_'+codigo+'_'+rol),{texto,usuario:cuenta.usuario,fecha:t});
     }
-    req[codigo][rol]=nuevo;let revalidar=false;
-    if(rol==='area'&&anterior!==nuevo&&req[codigo].secretaria==='Aprobado'){req[codigo].secretaria='Pendiente';revalidar=true}
-    if(codigo!=='C'&&req.C.secretaria==='Aprobado'&&faltantesParaCarpeta({requisitos:req}).length)req.C.secretaria='Pendiente';
-    tx.update(ref,{requisitos:req,ultimo:{codigo,rol,hist:hist.id},actualizado:serverTimestamp()});
-    tx.set(hist,{expediente:id,codigo,rol,anterior,nuevo,observacion:texto,usuario:cuenta.usuario,nombre:cuenta.nombre,fecha:serverTimestamp()});
-    if(texto)tx.set(doc(db,'requisitos_notas',id+'_'+codigo+'_'+rol),{texto,usuario:cuenta.usuario,fecha:serverTimestamp()});
-    return {...r,requisitos:req,revalidar};
-  });
+    b.set(h,{expedientes:ok.map(x=>x.r.id),antes:Object.fromEntries(ok.map(x=>[x.r.id,x.antes])),codigo,rol,nuevo,observacion:texto,usuario:cuenta.usuario,nombre:cuenta.nombre,fecha:t});
+    await b.commit();return ok.map(x=>({...x.r,antes:x.antes}));
+  };
+  for(let i=0;i<filas.length;i+=tam){
+    let lote=filas.slice(i,i+tam);
+    try{hechos.push(...await escribir(lote))}
+    catch(e){
+      if(e.code!=='permission-denied')throw Object.assign(e,{hechos});
+      // Alguien pudo cambiar un expediente mientras tanto: se releen y se intenta una vez más.
+      const yo=await getDocFromServer(doc(db,'requisitos_cuentas',cuenta.id));if(!yo.data()?.activo)throw Object.assign(e,{hechos});
+      lote=(await Promise.all(lote.map(r=>expediente(r.id)))).filter(Boolean);try{hechos.push(...await escribir(lote))}catch(x){throw Object.assign(x,{hechos})}
+    }
+    avance(hechos.length);
+  }
+  return hechos;
 }
-// Aplica el mismo cambio a varios estudiantes, de a pocos. Un fallo no detiene a los demás.
-export async function cambiarVarios(cuenta,ids,codigo,rol,nuevo,texto,alAvanzar){
-  const cola=[...ids],errores=[];
-  await Promise.all(Array.from({length:Math.min(6,cola.length)},async()=>{while(cola.length){const id=cola.shift();try{alAvanzar(await cambiarEstado(cuenta,id,codigo,rol,nuevo,texto))}catch(e){errores.push({id,e});if(e.code==='resource-exhausted'||e.code==='permission-denied')cola.length=0}}}));
-  return errores;
+// Planes de titulación. Las áreas ven juntos todos los que están en revisión.
+export async function planes(){
+  const s=await getDocFromServer(doc(db,'requisitos_config','planes'));if(s.exists())return s.data().lista;
+  const v=await getDocFromServer(doc(db,'requisitos_config','proceso')).catch(()=>null);return v?.exists()?v.data().periodos.map(nombre=>({nombre,activo:nombre===v.data().activo})):[];
 }
-// Lista de titulación: qué período revisan las áreas y qué períodos tienen lista.
-export async function proceso(){const s=await getDocFromServer(doc(db,'requisitos_config','proceso'));return {activo:'',periodos:[],...(s.exists()?s.data():{})}}
-export const guardarProceso=p=>setDoc(doc(db,'requisitos_config','proceso'),{activo:p.activo,periodos:p.periodos});
-export async function marcarProceso(ids,periodo,avance=()=>{}){
-  for(let i=0;i<ids.length;i+=400){const b=writeBatch(db);ids.slice(i,i+400).forEach(id=>b.update(doc(db,'requisitos_expedientes',id),{proceso:periodo||deleteField(),actualizado:serverTimestamp()}));await b.commit();avance(Math.min(i+400,ids.length))}
+export const guardarPlanes=lista=>setDoc(doc(db,'requisitos_config','planes'),{lista:lista.map(({nombre,activo})=>({nombre,activo}))});
+export async function marcarPlan(ids,plan,avance=()=>{}){
+  for(let i=0;i<ids.length;i+=400){const b=writeBatch(db),t=serverTimestamp();ids.slice(i,i+400).forEach(id=>b.update(doc(db,'requisitos_expedientes',id),{proceso:plan||deleteField(),'tocado.lista':t,actualizado:t}));await b.commit();avance(Math.min(i+400,ids.length))}
 }
 // Índice público: con la cédula exacta se llega al expediente. No se puede listar.
 export const indexar=(b,cedula,id)=>b.set(doc(db,'requisitos_cedulas',cedula),{ids:arrayUnion(id)},{merge:true});
