@@ -15,6 +15,9 @@ Del usuario y el código se derivan (PBKDF2) un correo interno y una contraseña
 - `requisitos_historial`: inmutable; las reglas exigen una entrada por cada cambio de estado.
 - `requisitos_cuentas`, `requisitos_cursos`, `requisitos_registros`, `requisitos_config/listas`.
 
+## Origen de los estudiantes
+Al abrir «Estudiantes», `sincronia.js` compara cuántos perfiles hay en `estutit_encuesta_perfiles` con la última vez y crea los expedientes que faltan. No modifica esa colección ni a quien ya tiene expediente.
+
 ## Límites conocidos
 - Firebase admite 100 altas de cuenta por hora desde una misma red (primera entrada de cada persona).
 - Solo se aceptan cédulas ecuatorianas válidas; no pasaportes.

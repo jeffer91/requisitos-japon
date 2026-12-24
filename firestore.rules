@@ -362,6 +362,14 @@ allow update, delete: if false;
       allow get: if rqPersonal();
       allow create, update: if rqAdmin() && request.resource.data.keys().hasOnly(['carreras','periodos','sedes','modalidades']);
     }
+    // Lista de la encuesta de EstuTit: el administrador de requisitos puede leerla, no modificarla.
+    match /estutit_encuesta_perfiles/{cedula} {
+      allow list: if rqAdmin();
+    }
+    match /requisitos_config/sincronia {
+      allow get: if rqAdmin();
+      allow create, update: if rqAdmin() && request.resource.data.keys().hasOnly(['perfiles','fecha']);
+    }
     // El QR lleva el id del curso (20 caracteres al azar). Se puede abrir con él, pero no listar.
     function rqCursoValido(d) {
       return d.keys().hasOnly(['nombre','docente','carrera','periodo','sede','modalidad','activo','cierra','por','creado'])

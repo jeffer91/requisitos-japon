@@ -4,6 +4,7 @@ import {requisitos,estados,estadoDe,completo,areas,modalidades,requisitosInicial
 import {expedientes,expediente,listas,guardarListas,cambiarEstado,renovarCodigo,nota,cuentaEstudiante} from './core/datos.js';
 import {norm,limpio,leerFilas,idExpediente,nuevoCodigo,derivar,usuarioLimpio} from './core/texto.js';
 import {h,boton,campo,selector,tabla,etiqueta,fecha,decir,mostrarCodigo} from './core/ui.js';
+import {sincronizar} from './sincronia.js';
 import {menu} from './core/menu.js';
 import {vistaCursos} from './coordinacion/modulo.js';
 const nav=document.getElementById('nav'),vista=document.getElementById('vista');let cuenta,l;
@@ -14,10 +15,16 @@ async function descargar(nombre,hoja){const X=await cargarXLSX(),w=X.utils.book_
 
 function portales(){vista.replaceChildren(h('h2',{},'Portales'),h('p',{},'Comparte con cada área su enlace. Tú puedes entrar a los departamentales con tu mismo código.'),tabla(['Portal','Enlace'],Object.entries(PORTALES).map(([p,n])=>{const u=new URL('./'+p+'/',import.meta.url).href;return [n,h('a',{href:u},u)]})))}
 
-async function estudiantes(){
+async function traer(forzar){
+  try{const x=await sincronizar(cuenta,l,{forzar,avance:t=>decir(t)});l=x.listas;
+    if(x.creados||forzar)decir((x.creados?x.creados+' estudiantes traídos de Firebase.':'No hay estudiantes nuevos en Firebase.')+(x.omitidos.length?' '+x.omitidos.length+' no se trajeron porque les falta nombre o carrera: '+x.omitidos.slice(0,10).join(', '):''),x.omitidos.length?'info':'ok');
+  }catch(e){if(e.code!=='permission-denied')throw e;decir('Para traer a los estudiantes que ya están en Firebase, publica las reglas nuevas.','error')}
+}
+async function estudiantes(forzar=false){
+  await traer(forzar===true);const total=(await getCountFromServer(query(exps()))).data().count;
   const t=h('input',{type:'search',placeholder:'Cédula o inicio de «Apellidos Nombres»'}),ca=selector(l.carreras,'','Todas'),pe=selector(l.periodos,'','Todos'),sal=h('div'),mas=boton('Ver más',()=>buscar(true));let cur=null,todas=[];
   async function buscar(sigue){const x=await expedientes({texto:t.value,carrera:ca.value,periodo:pe.value},sigue?cur:null);cur=x.cursor;todas=sigue?todas.concat(x.filas):x.filas;mas.hidden=!cur;sal.replaceChildren(tabla(['Cédula','Nombre','Carrera','Período','Avance',''],todas.map(r=>[r.cedula,r.nombre,r.carrera,r.periodo,requisitos.filter(c=>completo(r,c)).length+' de 12',boton('Abrir',()=>ficha(r.id))])))}
-  mas.hidden=true;vista.replaceChildren(h('h2',{},'Estudiantes'),h('div',{className:'linea'},campo('Buscar',t),campo('Carrera',ca),campo('Período',pe),boton('Buscar',()=>buscar(false),'principal')),boton('Generar códigos para quienes no tienen',()=>codigosMasivos(ca.value,pe.value)),sal,mas);await buscar(false);
+  mas.hidden=true;vista.replaceChildren(h('h2',{},'Estudiantes ('+total+')'),h('div',{className:'linea'},campo('Buscar',t),campo('Carrera',ca),campo('Período',pe),boton('Buscar',()=>buscar(false),'principal')),boton('Generar códigos para quienes no tienen',()=>codigosMasivos(ca.value,pe.value)),boton('Traer nuevos de Firebase',()=>estudiantes(true)),sal,mas);await buscar(false);
 }
 async function codigosMasivos(carrera,periodo){
   if(!carrera||!periodo)throw Error('Elige primero una carrera y un período.');
@@ -36,7 +43,7 @@ async function ficha(id){
   const cambios=requisitos.flatMap(q=>(q.doble?['area','secretaria']:['secretaria']).map(rol=>{
     const act=estadoDe(r,q.codigo,rol),s=selector(estados,act),n=h('input',{placeholder:'Motivo u observación',maxLength:500});s.ariaLabel=q.nombre+' '+rol;if(act==='Rechazado')nota(id,q.codigo,rol).then(t=>{if(!n.value)n.value=t}).catch(()=>{});
     return [q.orden+'. '+q.nombre,rol==='area'?areas[q.area]:'Secretaría',etiqueta(act),h('div',{className:'linea'},s,n,boton('Guardar',async()=>{if(s.value===act&&!n.value.trim())throw Error('No hay cambios que guardar.');await cambiarEstado(cuenta,id,q.codigo,rol,s.value,n.value);await ficha(id);decir('Guardado.','ok')}))]}));
-  vista.replaceChildren(boton('← Volver',estudiantes),h('h2',{},r.nombre),h('p',{},[r.cedula,r.carrera,r.periodo,r.sede,r.modalidad].join(' · ')),h('p',{className:'tenue'},(c.correo||'Sin correo')+' · '+(c.celular||'sin celular')),
+  vista.replaceChildren(boton('← Volver',()=>estudiantes()),h('h2',{},r.nombre),h('p',{},[r.cedula,r.carrera,r.periodo,r.sede,r.modalidad].join(' · ')),h('p',{className:'tenue'},(c.correo||'Sin correo')+' · '+(c.celular||'sin celular')),
     boton('Nuevo código',async()=>{if(!confirm('El código anterior dejará de funcionar. ¿Continuar?'))return;mostrarCodigo(r.nombre,r.cedula,await renovarCodigo(cuenta,r))}),
     h('h3',{},'Modalidad de titulación'),h('p',{},r.modalidadTitulacion?r.modalidadTitulacion+' · '+fecha(r.inscripcion?.fecha):r.habilitado?'Habilitado; aún no elige.':'Inscripción no habilitada.'),
     r.modalidadTitulacion?boton('Anular elección',async()=>{if(!confirm('El estudiante podrá elegir otra vez. ¿Anular «'+r.modalidadTitulacion+'»?'))return;const b=writeBatch(db),hi=doc(collection(db,'requisitos_historial'));b.update(doc(db,'requisitos_expedientes',id),{modalidadTitulacion:deleteField(),inscripcion:deleteField(),ultimo:{codigo:'MODALIDAD',rol:'admin',hist:hi.id},actualizado:serverTimestamp()});b.set(hi,{expediente:id,codigo:'MODALIDAD',rol:'admin',anterior:r.modalidadTitulacion,nuevo:'Anulada',observacion:'',usuario:cuenta.usuario,nombre:cuenta.nombre,fecha:serverTimestamp()});await b.commit();await ficha(id);decir('Elección anulada.','ok')},'peligro'):boton(r.habilitado?'Quitar habilitación':'Habilitar inscripción',guardar({habilitado:!r.habilitado},'Guardado.')),
@@ -117,5 +124,5 @@ acceso({nodo:document.getElementById('login'),titulo:'Acceso de administración'
     ['Seguimiento',[['Estadísticas','estadisticas',estadisticas],['Historial','historial',historial]]],
     ['Administración',[['Usuarios','usuarios',usuarios],['Portales','portales',portales],['Configuración','configuracion',configuracion]]]
   ]});
-  await ir(l.carreras.length?'Estudiantes':'Cargar Excel');
+  await ir('Estudiantes');
 }});

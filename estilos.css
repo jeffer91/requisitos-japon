@@ -16,12 +16,12 @@ dialog{border:0;border-radius:14px;padding:20px;max-width:min(460px,92vw)}dialog
 .qr svg{width:min(320px,100%);height:auto;display:block;margin:auto}progress{width:100%}
 .icono{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.alternar{display:none}
 .con-menu main{max-width:none;margin:0;padding:0;display:grid;grid-template-columns:236px minmax(0,1fr);align-items:start}
-.con-menu nav{position:sticky;top:48px;height:calc(100vh - 48px);height:calc(100dvh - 48px);overflow-y:auto;background:#fff;border-right:1px solid #e5dfee;padding:14px 10px;display:flex;flex-direction:column;flex-wrap:nowrap;gap:16px}
+.con-menu nav{position:sticky;top:48px;height:calc(100vh - 48px);height:calc(100dvh - 48px);overflow-y:auto;background:#fff;border-right:1px solid #e5dfee;padding:10px;display:flex;flex-direction:column;flex-wrap:nowrap;gap:10px}
 .con-menu nav p{margin:0 0 4px;padding:0 12px;font-size:.78rem;font-weight:600;color:var(--g)}
-.con-menu nav button{display:flex;align-items:center;gap:12px;width:100%;border:0;background:none;text-align:left;padding:8px 12px;min-height:42px;margin:0 0 2px}
+.con-menu nav button{display:flex;align-items:center;gap:12px;width:100%;border:0;background:none;text-align:left;padding:6px 12px;min-height:36px;margin:0}
 .con-menu nav button:hover{background:#f5f1fa}.con-menu nav button[aria-current=page]{background:#ece4f7;color:var(--m);font-weight:650}
-.con-menu nav .pie{margin-top:auto;border-top:1px solid #e5dfee;padding-top:12px}.con-menu #vista{margin:20px;padding:20px;max-width:1120px}
-@media(max-width:860px){.con-menu main{display:block}.con-menu .alternar{display:grid;place-items:center;background:none;border:0;color:#fff;padding:0;margin:0 0 0 -10px;width:44px;height:44px}.con-menu .alternar:hover{background:#ffffff22}
+.con-menu nav .pie{margin-top:auto;border-top:1px solid #e5dfee;padding-top:8px}.con-menu{padding-bottom:0}.con-menu #vista{margin:20px;padding:20px;max-width:1120px}
+@media(max-width:860px){.con-menu nav button{min-height:44px}.con-menu main{display:block}.con-menu .alternar{display:grid;place-items:center;background:none;border:0;color:#fff;padding:0;margin:0 0 0 -10px;width:44px;height:44px}.con-menu .alternar:hover{background:#ffffff22}
 .con-menu nav{position:fixed;left:0;bottom:0;width:min(280px,84vw);height:auto;z-index:3;transform:translateX(-100%);visibility:hidden;transition:transform .2s,visibility .2s}.menu-abierto nav{transform:none;visibility:visible}
 .menu-abierto .velo{position:fixed;inset:48px 0 0;background:#0006;z-index:2}.con-menu #vista{margin:12px;padding:16px}}
 @media(prefers-reduced-motion:reduce){.con-menu nav{transition:none}}

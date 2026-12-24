@@ -10,7 +10,7 @@ export async function expedientes(f={},cursor=null){
   const t=norm(f.texto),c=[];
   if(/^\d{9,10}$/.test(t))c.push(where('cedula','==',aCedula(t)),orderBy('__name__'));
   else if(t)c.push(where('busca','>=',t),where('busca','<=',t+'\uf8ff'),orderBy('busca'));
-  else{if(f.carrera)c.push(where('carrera','==',f.carrera));if(f.periodo)c.push(where('periodo','==',f.periodo));if(f.extra)c.push(where(f.extra[0],'==',f.extra[1]));c.push(orderBy('__name__'))}
+  else{if(f.carrera)c.push(where('carrera','==',f.carrera));if(f.periodo)c.push(where('periodo','==',f.periodo));if(f.extra)c.push(where(f.extra[0],'==',f.extra[1]));c.push(orderBy(f.carrera||f.periodo||f.extra?'__name__':'busca'))}
   const s=await getDocsFromServer(query(collection(db,'requisitos_expedientes'),...c,...(cursor?[startAfter(cursor)]:[]),limit(POR_PAGINA)));
   return {filas:s.docs.map(fila),cursor:s.docs.length===POR_PAGINA?s.docs.at(-1):null};
 }
