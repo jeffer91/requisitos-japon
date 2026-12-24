@@ -14,7 +14,11 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: npm test
-      - run: |
-          set -o pipefail
-          npm run reglas 2>&1 | tee salida.txt
+      - name: Reglas con el emulador oficial
+        run: |
+          # La salida completa es enorme (cada rechazo esperado se explica); se muestra solo el resumen.
+          codigo=0; npm run reglas > salida.txt 2>&1 || codigo=$?
+          grep -E '^(not )?ok |^# (tests|pass|fail) ' salida.txt || tail -c 3000 salida.txt
+          if [ $codigo -ne 0 ]; then grep -A 14 '^not ok' salida.txt | cut -c1-400; exit $codigo; fi
           if grep -q 'maximum of 1000' salida.txt; then echo 'Reglas demasiado costosas'; exit 1; fi
+          grep -q '^# fail 0' salida.txt
