@@ -1,4 +1,4 @@
-import {db,doc,collection,query,where,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,runTransaction,arrayUnion,serverTimestamp,setDoc} from './firebase.js';
+import {db,doc,collection,query,where,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,runTransaction,writeBatch,deleteField,arrayUnion,serverTimestamp,setDoc} from './firebase.js';
 import {requisito,estadoDe,faltantesParaCarpeta} from './catalogo.js';
 import {norm,limpio,idExpediente,cedula as aCedula} from './texto.js';
 export const POR_PAGINA=25;
@@ -31,9 +31,21 @@ export async function cambiarEstado(cuenta,id,codigo,rol,nuevo,texto){
     if(codigo!=='C'&&req.C.secretaria==='Aprobado'&&faltantesParaCarpeta({requisitos:req}).length)req.C.secretaria='Pendiente';
     tx.update(ref,{requisitos:req,ultimo:{codigo,rol,hist:hist.id},actualizado:serverTimestamp()});
     tx.set(hist,{expediente:id,codigo,rol,anterior,nuevo,observacion:texto,usuario:cuenta.usuario,nombre:cuenta.nombre,fecha:serverTimestamp()});
-    tx.set(doc(db,'requisitos_notas',id+'_'+codigo+'_'+rol),{texto,usuario:cuenta.usuario,fecha:serverTimestamp()});
+    if(texto)tx.set(doc(db,'requisitos_notas',id+'_'+codigo+'_'+rol),{texto,usuario:cuenta.usuario,fecha:serverTimestamp()});
     return {...r,requisitos:req,revalidar};
   });
+}
+// Aplica el mismo cambio a varios estudiantes, de a pocos. Un fallo no detiene a los demás.
+export async function cambiarVarios(cuenta,ids,codigo,rol,nuevo,texto,alAvanzar){
+  const cola=[...ids],errores=[];
+  await Promise.all(Array.from({length:Math.min(6,cola.length)},async()=>{while(cola.length){const id=cola.shift();try{alAvanzar(await cambiarEstado(cuenta,id,codigo,rol,nuevo,texto))}catch(e){errores.push({id,e});if(e.code==='resource-exhausted'||e.code==='permission-denied')cola.length=0}}}));
+  return errores;
+}
+// Lista de titulación: qué período revisan las áreas y qué períodos tienen lista.
+export async function proceso(){const s=await getDocFromServer(doc(db,'requisitos_config','proceso'));return {activo:'',periodos:[],...(s.exists()?s.data():{})}}
+export const guardarProceso=p=>setDoc(doc(db,'requisitos_config','proceso'),{activo:p.activo,periodos:p.periodos});
+export async function marcarProceso(ids,periodo,avance=()=>{}){
+  for(let i=0;i<ids.length;i+=400){const b=writeBatch(db);ids.slice(i,i+400).forEach(id=>b.update(doc(db,'requisitos_expedientes',id),{proceso:periodo||deleteField(),actualizado:serverTimestamp()}));await b.commit();avance(Math.min(i+400,ids.length))}
 }
 // Índice público: con la cédula exacta se llega al expediente. No se puede listar.
 export const indexar=(b,cedula,id)=>b.set(doc(db,'requisitos_cedulas',cedula),{ids:arrayUnion(id)},{merge:true});

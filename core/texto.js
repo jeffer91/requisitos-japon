@@ -30,6 +30,11 @@ export async function derivar(usuario,codigo){
   return {correo,contrasena:h.slice(40,88),llave:h.slice(88,120),id:await sha256(correo)};
 }
 const ALIAS={cedula:['cedula','identificacion','numero de cedula','ci','documento'],nombre:['nombre','nombre completo','estudiante','apellidos y nombres','nombres y apellidos'],nombres:['nombres'],apellidos:['apellidos'],carrera:['carrera'],periodo:['periodo','periodo academico'],sede:['sede','campus'],modalidad:['modalidad','modalidad de estudios'],correo:['correo','email','correo electronico','correo institucional','correo personal'],celular:['celular','telefono','whatsapp']};
+// Solo la columna de cédulas de una hoja, sin repetidas.
+export function leerCedulas(matriz){
+  const ini=matriz.findIndex(f=>f.some(c=>ALIAS.cedula.includes(norm(c))));if(ini<0)throw Error('No encontré una columna llamada "cedula".');
+  const i=matriz[ini].findIndex(c=>ALIAS.cedula.includes(norm(c)));return [...new Set(matriz.slice(ini+1).map(f=>cedula(limpio(f[i]))).filter(Boolean))];
+}
 // Recibe la matriz de una hoja. Devuelve filas listas y errores por fila; nunca lanza por una fila mala.
 export function leerFilas(matriz,listas){
   const filas=[],errores=[],vistos=new Map();

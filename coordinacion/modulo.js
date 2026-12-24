@@ -24,8 +24,9 @@ export async function comparar(r){
 }
 export async function aprobar(cuenta,r){
   const x=await comparar(r),b=writeBatch(db),ref=doc(db,'requisitos_expedientes',x.id),ahora=serverTimestamp();
-  if(x.e){if(norm(x.e.nombre)!==norm(r.nombre))b.update(ref,{nombre:r.nombre,busca:norm(r.nombre),actualizado:ahora})}
-  else b.set(ref,{cedula:r.cedula,nombre:r.nombre,busca:norm(r.nombre),carrera:r.carrera,periodo:r.periodo,sede:r.sede,modalidad:r.modalidad,requisitos:requisitosIniciales(),habilitado:false,origen:'qr',creado:ahora,actualizado:ahora,por:cuenta.usuario});
+  // Quien se registra por QR entra a la lista de titulación del período de su curso.
+  if(x.e)b.update(ref,{...(norm(x.e.nombre)!==norm(r.nombre)&&{nombre:r.nombre,busca:norm(r.nombre)}),proceso:r.periodo,actualizado:ahora});
+  else b.set(ref,{cedula:r.cedula,nombre:r.nombre,busca:norm(r.nombre),carrera:r.carrera,periodo:r.periodo,sede:r.sede,modalidad:r.modalidad,proceso:r.periodo,requisitos:requisitosIniciales(),habilitado:false,origen:'qr',creado:ahora,actualizado:ahora,por:cuenta.usuario});
   b.set(doc(db,'requisitos_contactos',x.id),{correo:r.correo,celular:r.celular,actualizado:ahora,por:cuenta.usuario});
   indexar(b,r.cedula,x.id);
   b.update(doc(db,'requisitos_registros',r.id),{estado:'Aprobado',revisadoPor:cuenta.usuario,revisado:ahora});await b.commit();

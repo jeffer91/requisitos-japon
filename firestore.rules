@@ -235,7 +235,7 @@ allow update, delete: if false;
     }
 
     function rqDatos(d) {
-      return rqTexto(d.nombre,1,120) && rqTexto(d.busca,1,120) && rqTexto(d.sede,1,80) && rqTexto(d.modalidad,1,80);
+      return rqTexto(d.nombre,1,120) && rqTexto(d.busca,1,120) && rqTexto(d.get('proceso','-'),1,80) && rqTexto(d.sede,1,80) && rqTexto(d.modalidad,1,80);
     }
     function rqDosSin() { return {'area':'Sin verificar','secretaria':'Sin verificar'}; }
     function rqInicial() {
@@ -301,7 +301,7 @@ allow update, delete: if false;
       allow get: if true;
       allow list: if rqPersonal();
       allow create: if id.matches('^[0-9]{10}-[0-9a-f]{10}$') && id.split('-')[0] == request.resource.data.cedula
-        && request.resource.data.keys().hasOnly(['cedula','nombre','busca','carrera','periodo','sede','modalidad','requisitos','habilitado','origen','creado','actualizado','por'])
+        && request.resource.data.keys().hasOnly(['cedula','nombre','busca','carrera','periodo','sede','modalidad','requisitos','proceso','habilitado','origen','creado','actualizado','por'])
         && rqDatos(request.resource.data) && rqTexto(request.resource.data.carrera,1,160) && rqTexto(request.resource.data.periodo,1,80)
         && request.resource.data.requisitos == rqInicial() && request.resource.data.habilitado == false
         && (rqAdmin() || rqCoord(request.resource.data.carrera));
@@ -309,8 +309,8 @@ allow update, delete: if false;
       allow update: if rqToca(['requisitos','ultimo','actualizado']) && 'ultimo' in request.resource.data
         && request.resource.data.diff(resource.data).affectedKeys().hasAny(['requisitos','ultimo'])
         && rqCambioEstado(id, rqCuenta(), request.resource.data.ultimo);
-      allow update: if rqToca(['nombre','busca','sede','modalidad','habilitado','modalidadTitulacion','inscripcion','ultimo','actualizado']) && rqEdicionAdmin();
-      allow update: if rqToca(['nombre','busca','actualizado']) && rqDatos(request.resource.data) && rqCoord(resource.data.carrera);
+      allow update: if rqToca(['nombre','busca','sede','modalidad','proceso','habilitado','modalidadTitulacion','inscripcion','ultimo','actualizado']) && rqEdicionAdmin();
+      allow update: if rqToca(['nombre','busca','proceso','actualizado']) && rqDatos(request.resource.data) && rqCoord(resource.data.carrera);
       allow delete: if false;
     }
     function rqFirma(yo, d) {
@@ -356,6 +356,12 @@ allow update, delete: if false;
     // Lista de la encuesta de EstuTit: el administrador de requisitos puede leerla, no modificarla.
     match /estutit_encuesta_perfiles/{cedula} {
       allow list: if rqAdmin();
+    }
+    // Período cuya lista de titulación revisan las áreas.
+    match /requisitos_config/proceso {
+      allow get: if rqPersonal();
+      allow create, update: if rqAdmin() && request.resource.data.keys().hasOnly(['activo','periodos'])
+        && rqTexto(request.resource.data.activo,0,80) && request.resource.data.periodos is list;
     }
     match /requisitos_config/sincronia {
       allow get: if rqAdmin();

@@ -24,6 +24,12 @@ Consultan solo con la cédula, sin cuenta y en modo lectura: `requisitos_cedulas
 ## Consumo
 `core/copia.js` guarda en el equipo del administrador una copia cifrada (AES-GCM, con llave derivada de su código) y pide solo expedientes con `actualizado` posterior. Todo cambio de un expediente debe escribir `actualizado`. Los borrados hechos en la consola no se detectan: usar «Volver a descargar todo».
 
+## Lista de titulación
+El administrador marca `proceso: '<período>'` en los expedientes de quienes van a titularse. `requisitos_config/proceso` guarda qué período está en revisión: es la única lista que cargan los portales de área. El registro por QR agrega al estudiante a la lista del período de su curso.
+
+## Versiones
+`arranque.js` compara `version.json` con la última versión vista y vuelve a bajar los archivos si cambió. Tras editar un `.js` o `.css`, ejecutar `npm run version`; la prueba falla si se olvida.
+
 ## Límites conocidos
 - Firebase admite 100 altas de cuenta por hora desde una misma red (solo afecta a la primera entrada del personal).
 - Solo se aceptan cédulas ecuatorianas válidas; no pasaportes.
