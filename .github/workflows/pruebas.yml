@@ -14,4 +14,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: npm test
-      - run: npm run reglas
+      - run: |
+          set -o pipefail
+          npm run reglas 2>&1 | tee salida.txt
+          if grep -q 'maximum of 1000' salida.txt; then echo 'Reglas demasiado costosas'; exit 1; fi
