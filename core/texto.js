@@ -1,0 +1,56 @@
+// Funciones puras, sin Firebase: se prueban con Node.
+export const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+export const limpio=s=>String(s??'').replace(/\s+/g,' ').trim();
+// Excel suele borrar el cero inicial: 9 dígitos se completan a 10.
+export function cedula(v){const d=String(v??'').replace(/[\s.-]/g,'');return /^\d{9}$/.test(d)?'0'+d:d}
+export function cedulaValida(c){
+  if(!/^\d{10}$/.test(c))return false;
+  const p=+c.slice(0,2);if(!(p>=1&&p<=24||p===30)||+c[2]>6)return false;
+  let s=0;for(let i=0;i<9;i++){let n=+c[i]*(i%2?1:2);if(n>9)n-=9;s+=n}
+  return (10-s%10)%10===+c[9];
+}
+export const correoValido=c=>c.length<=254&&/^[^ @]+@[^ @]+[.][^ @]+$/.test(c);
+export function celular(v){const d=String(v??'').replace(/[^\d+]/g,'');return /^9\d{8}$/.test(d)?'0'+d:d}
+export const celularValido=c=>/^[+]?[0-9]{9,15}$/.test(c);
+export const canon=(lista,v)=>lista.find(x=>norm(x)===norm(v))||limpio(v);
+const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
+export const sha256=async t=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)));
+// Un estudiante tiene un solo expediente por carrera y período, sin importar tildes ni mayúsculas.
+export const idExpediente=async(ced,carrera,periodo)=>ced+'-'+(await sha256(norm(carrera)+'|'+norm(periodo))).slice(0,10);
+const LETRAS='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export function nuevoCodigo(n=8){let r='';while(r.length<n){const b=crypto.getRandomValues(new Uint8Array(1))[0];if(b<LETRAS.length*8)r+=LETRAS[b%LETRAS.length]}return r.match(/.{4}/g).join('-')}
+export const usuarioLimpio=u=>norm(u).replace(/[^a-z0-9._-]/g,'');
+// Del usuario y el código salen un correo interno, una contraseña y el id de la cuenta. El código nunca se guarda.
+export async function derivar(usuario,codigo){
+  const e=new TextEncoder(),clave=await crypto.subtle.importKey('raw',e.encode(String(codigo).toUpperCase().replace(/[^A-Z0-9]/g,'')),'PBKDF2',false,['deriveBits']);
+  const h=hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:150000,salt:e.encode('requisitos-japon|'+usuarioLimpio(usuario))},clave,512));
+  const correo=h.slice(0,40)+'@japon-49890.firebaseapp.com';
+  return {correo,contrasena:h.slice(40,88),id:await sha256(correo)};
+}
+const ALIAS={cedula:['cedula','identificacion','numero de cedula','ci','documento'],nombre:['nombre','nombre completo','estudiante','apellidos y nombres','nombres y apellidos'],nombres:['nombres'],apellidos:['apellidos'],carrera:['carrera'],periodo:['periodo','periodo academico'],sede:['sede','campus'],modalidad:['modalidad','modalidad de estudios'],correo:['correo','email','correo electronico','correo institucional','correo personal'],celular:['celular','telefono','whatsapp']};
+// Recibe la matriz de una hoja. Devuelve filas listas y errores por fila; nunca lanza por una fila mala.
+export function leerFilas(matriz,listas){
+  const filas=[],errores=[],vistos=new Map();
+  const ini=matriz.findIndex(f=>f.some(c=>ALIAS.cedula.includes(norm(c))));
+  if(ini<0)throw Error('No encontré una columna llamada "cedula".');
+  const col={};matriz[ini].forEach((t,i)=>{for(const k in ALIAS)if(!(k in col)&&ALIAS[k].includes(norm(t)))col[k]=i});
+  const faltan=['carrera','periodo','sede','modalidad'].filter(k=>!(k in col));
+  if(!('nombre' in col)&&!('nombres' in col))faltan.unshift('nombre');
+  if(faltan.length)throw Error('Faltan columnas: '+faltan.join(', ')+'.');
+  matriz.slice(ini+1).forEach((f,i)=>{
+    const n=ini+i+2,v=k=>k in col?limpio(f[col[k]]):'';
+    if(!f.some(c=>limpio(c)))return;
+    const x={cedula:cedula(v('cedula')),nombre:v('nombre')||limpio(v('apellidos')+' '+v('nombres')),correo:v('correo').toLowerCase(),celular:celular(v('celular'))};
+    for(const [k,l] of [['carrera','carreras'],['periodo','periodos'],['sede','sedes'],['modalidad','modalidades']])x[k]=canon(listas[l]||[],v(k));
+    const e=[];
+    if(!cedulaValida(x.cedula))e.push('cédula inválida ('+(v('cedula')||'vacía')+')');
+    for(const [k,m] of [['nombre',120],['carrera',160],['periodo',80],['sede',80],['modalidad',80]]){if(!x[k])e.push('falta '+k);else if(x[k].length>m)e.push(k+' demasiado largo')}
+    if(x.correo&&!correoValido(x.correo))e.push('correo inválido');
+    if(x.celular&&!celularValido(x.celular))e.push('celular inválido');
+    const llave=[x.cedula,norm(x.carrera),norm(x.periodo)].join('|');
+    if(!e.length&&vistos.has(llave))e.push('repetida con la fila '+vistos.get(llave));
+    if(e.length)errores.push({fila:n,cedula:x.cedula,motivo:e.join('; ')});
+    else{vistos.set(llave,n);for(const [k,l] of [['carrera','carreras'],['periodo','periodos'],['sede','sedes'],['modalidad','modalidades']])if(!(listas[l]??=[]).includes(x[k]))listas[l].push(x[k]);filas.push(x)}
+  });
+  return {filas,errores};
+}

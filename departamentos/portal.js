@@ -1,14 +1,37 @@
-import {conectar} from '../core/firebase.js';
-import {requisitos,completo} from '../core/catalogo.js';
-import {signInWithEmailAndPassword,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {doc,collection,query,where,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-const area=document.body.dataset.area,role=area==='secretaria'?'secretaria':'area',catalogo=requisitos.filter(c=>area==='secretaria'||c.area===area&&c.doble);
-const $=id=>document.getElementById(id),login=$('login'),panel=$('panel'),status=$('status');let auth,db,user,allowed=false,page=[],cursor=null,search='',filter='',epoch=0;
-function add(p,t,txt){const e=document.createElement(t);if(txt!==undefined)e.textContent=txt;p.append(e);return e}
-function action(p,txt,fn){const b=add(p,'button',txt);b.onclick=async()=>{b.disabled=true;status.textContent='';try{await fn()}catch(e){status.textContent=e.message}finally{b.disabled=false}};return b}
-async function permiso(u){const s=await getDocFromServer(doc(db,'estutit_admins',u.uid));const d=s.data();return s.exists()&&d.activo===true&&Array.isArray(d.areas)&&(d.areas.includes(area)||d.areas.includes('administrador'))}
-function guard(){if(!user||!allowed)throw Error('Acceso no autorizado')}
-async function load(next=false){guard();if(next&&!cursor)return;const seq=++epoch;const constraints=[...(search?[where('cedula','==',search)]:[]),orderBy('__name__'),...(next&&cursor?[startAfter(cursor)]:[]),limit(25)];const s=await getDocsFromServer(query(collection(db,'estutit_expedientes'),...constraints));if(seq!==epoch||!allowed)return;page=s.docs.map(d=>({id:d.id,...d.data()}));cursor=s.docs.at(-1)||null;render()}
-async function save(r,c,value,note){guard();if(!catalogo.some(x=>x.codigo===c.codigo))throw Error('Requisito no autorizado');if(value==='Rechazado'&&!note.trim())throw Error('Indica la observación');const uid=user.uid,ref=doc(db,'estutit_expedientes',r.id),audit=doc(collection(db,'estutit_requisitos_historial'));await runTransaction(db,async tx=>{const p=await tx.get(doc(db,'estutit_admins',uid));const d=p.data();if(!p.exists()||d.activo!==true||!Array.isArray(d.areas)||!d.areas.some(x=>x===area||x==='administrador'))throw Error('Permiso revocado');const s=await tx.get(ref);if(!s.exists())throw Error('Expediente inexistente');const old=s.data().requisitos?.[c.codigo]||{};if(role==='secretaria'&&c.doble&&value==='Aprobado'&&old.area!=='Aprobado')throw Error('Primero debe aprobar el área');if((old[role]||'Sin verificar')===value&&(old[role+'Observacion']||'')===note)return;const prefix='requisitos.'+c.codigo+'.';const patch={[prefix+role]:value,[prefix+role+'Observacion']:note,[prefix+role+'Fecha']:serverTimestamp(),[prefix+role+'Usuario']:uid};if(role==='area'&&old.area!==value&&old.secretaria==='Aprobado'){patch[prefix+'secretaria']='Pendiente';patch[prefix+'secretariaFecha']=serverTimestamp();patch[prefix+'secretariaUsuario']=uid;patch[prefix+'secretariaObservacion']='Revalidación por cambio del área'}tx.update(ref,patch);tx.set(audit,{expediente:r.id,codigo:c.codigo,rol:role,area,anterior:old[role]||'Sin verificar',nuevo:value,observacion:note,revalidacion:role==='area'&&old.area!==value&&old.secretaria==='Aprobado',usuario:uid,fecha:serverTimestamp()})})}
-function render(){panel.replaceChildren();if(!allowed)return;add(panel,'h2','Gestión de requisitos');action(panel,'Cerrar sesión',()=>signOut(auth));const input=add(panel,'input');input.placeholder='Cédula exacta (10 dígitos)';input.value=search;action(panel,'Buscar',async()=>{const v=input.value.trim();if(v&&!/^\d{10}$/.test(v))throw Error('Cédula inválida');search=v;cursor=null;await load()});action(panel,'Consultar todos',async()=>{search='';cursor=null;await load()});const next=action(panel,'Siguientes 25',()=>load(true));next.disabled=page.length<25;const sel=add(panel,'select');for(const v of ['','Sin verificar','Pendiente','Aprobado','Rechazado']){const o=add(sel,'option',v||'Todos los estados');o.value=v}sel.value=filter;sel.onchange=()=>{filter=sel.value;render()};const total=page.length*catalogo.length,done=page.reduce((n,r)=>n+catalogo.filter(c=>completo(r,c)).length,0);add(panel,'p','Página actual: '+page.length+' expedientes · '+done+'/'+total+' requisitos completos');for(const r of page){const cs=catalogo.filter(c=>!filter||(r.requisitos?.[c.codigo]?.[role]||'Sin verificar')===filter);if(!cs.length)continue;const a=add(panel,'article');add(a,'h3',r.nombre||r.cedula||r.id);add(a,'small',[r.cedula,r.carrera,r.periodo,r.sede].filter(Boolean).join(' · '));for(const c of cs){const x=r.requisitos?.[c.codigo]||{};add(a,'h4',c.nombre);add(a,'small','Área: '+(x.area||'Sin verificar')+' | Secretaría: '+(x.secretaria||'Sin verificar'));const state=add(a,'select');for(const v of ['Sin verificar','Pendiente','Aprobado','Rechazado']){const o=add(state,'option',v);o.value=v}state.value=x[role]||'Sin verificar';const note=add(a,'input');note.placeholder='Observación';note.value=x[role+'Observacion']||'';action(a,'Guardar',async()=>{if(!confirm('¿Confirmar cambio de '+c.nombre+'?'))return;const uid=user.uid;await save(r,c,state.value,note.value.trim());if(!allowed||user?.uid!==uid)return;const snap=await getDocFromServer(doc(db,'estutit_expedientes',r.id));if(!allowed||user?.uid!==uid)return;if(!snap.exists())throw Error('No se pudo verificar');page=page.map(y=>y.id===r.id?{id:r.id,...snap.data()}:y);render();status.textContent='Cambio consultado nuevamente.'})}}}
-add(login,'h2','Acceso institucional');const cfg=add(login,'textarea');cfg.placeholder='Configuración web Firebase JSON';const email=add(login,'input');email.type='email';email.placeholder='Correo institucional';const pass=add(login,'input');pass.type='password';pass.placeholder='Contraseña';action(login,'Iniciar sesión',async()=>{if(!auth){({auth,db}=conectar(JSON.parse(cfg.value)));onAuthStateChanged(auth,async u=>{epoch++;user=u;allowed=false;page=[];cursor=null;panel.hidden=true;panel.replaceChildren();login.hidden=false;if(!u)return;try{const ok=await permiso(u);if(user?.uid!==u.uid)return;if(!ok)throw Error('Sin permiso para este departamento');allowed=true;login.hidden=true;panel.hidden=false;render()}catch(e){status.textContent=e.message}})}await signInWithEmailAndPassword(auth,email.value,pass.value);pass.value=''});action(login,'Cerrar sesión',async()=>{if(auth)await signOut(auth)});
+import {acceso} from '../core/cuentas.js';
+import {requisitos,estados,estadoDe,areas} from '../core/catalogo.js';
+import {expedientes,cambiarEstado,nota,listas} from '../core/datos.js';
+import {h,boton,campo,selector,etiqueta,decir} from '../core/ui.js';
+const area=document.body.dataset.area,rol=area==='secretaria'?'secretaria':'area';
+const catalogo=requisitos.filter(c=>area==='secretaria'||c.area===area&&c.doble);
+const vista=document.getElementById('vista');let cuenta;
+function bloque(r,c,alGuardar){
+  const caja=h('div',{className:'req'}),actual=estadoDe(r,c.codigo,rol);
+  const otra=rol==='area'?'Secretaría: ':'Área: ',otro=rol==='area'?'secretaria':'area';
+  const s=selector(estados,actual),n=h('input',{placeholder:'Observación (obligatoria si rechazas)',maxLength:500,ariaLabel:'Observación de '+c.nombre});
+  if(actual==='Rechazado')nota(r.id,c.codigo,rol).then(t=>{if(!n.value)n.value=t}).catch(()=>{});
+  s.ariaLabel='Estado de '+c.nombre;
+  caja.append(h('strong',{},c.nombre+' '),etiqueta(actual),c.doble?h('small',{},otra+estadoDe(r,c.codigo,otro)):'',h('div',{className:'linea'},campo('Nuevo estado',s),campo('Observación',n),boton('Guardar',async()=>{
+    if(s.value===estadoDe(r,c.codigo,rol)&&!n.value.trim())throw Error('No hay cambios que guardar.');
+    const x=await cambiarEstado(cuenta,r.id,c.codigo,rol,s.value,n.value);Object.assign(r,x);alGuardar(c);
+    decir('Guardado: '+c.nombre+' — '+s.value+(x.revalidar?'. Secretaría deberá validarlo de nuevo.':''),'ok');
+  },'principal')));
+  return caja;
+}
+function ficha(r){
+  const a=h('article',{},h('h3',{},r.nombre||r.cedula),h('small',{},[r.cedula,r.carrera,r.periodo,r.sede].join(' · ')));
+  // Solo se redibuja el requisito guardado (y la carpeta, que puede volver a Pendiente).
+  const nodos={},pintar=c=>{const n=bloque(r,c,g=>{pintar(g);if(g.codigo!=='C'&&nodos.C)pintar(catalogo.find(x=>x.codigo==='C'))});if(nodos[c.codigo])nodos[c.codigo].replaceWith(n);else a.append(n);nodos[c.codigo]=n};
+  catalogo.forEach(pintar);return a;
+}
+acceso({nodo:document.getElementById('login'),titulo:'Acceso de '+areas[area],aceptar:c=>c.rol==='admin'||c.rol==='area'&&c.area===area,async alEntrar(c,salir){
+  cuenta=c;const l=await listas(),texto=h('input',{type:'search',placeholder:'Cédula o inicio de «Apellidos Nombres»'}),carrera=selector(l.carreras,'','Todas'),periodo=selector(l.periodos,'','Todos');
+  const req=selector(catalogo.map(x=>[x.codigo,x.nombre]),catalogo[0].codigo),est=selector(estados,'','Todos'),lista=h('div'),mas=boton('Ver más',()=>buscar(true));let cursor=null;
+  async function buscar(sigue=false){
+    const f=texto.value.trim()?{texto:texto.value}:{carrera:carrera.value,periodo:periodo.value,extra:est.value?['requisitos.'+req.value+'.'+rol,est.value]:null};
+    const x=await expedientes(f,sigue?cursor:null);cursor=x.cursor;if(!sigue)lista.replaceChildren();lista.append(...x.filas.map(ficha));
+    if(!lista.children.length)lista.append(h('p',{className:'tenue'},'No hay expedientes con ese filtro.'));mas.hidden=!cursor;
+  }
+  mas.hidden=true;texto.onkeydown=e=>{if(e.key==='Enter')b.click()};const b=boton('Buscar',()=>buscar(),'principal');
+  vista.hidden=false;vista.replaceChildren(h('div',{className:'linea'},h('h2',{style:'flex:1'},'Gestión de requisitos'),h('span',{className:'tenue'},c.nombre),boton('Salir',salir)),h('div',{className:'linea'},campo('Buscar estudiante',texto),campo('Carrera',carrera),campo('Período',periodo),catalogo.length>1?campo('Requisito',req):null,campo('Estado',est),b),h('small',{},'Si escribes en «Buscar estudiante», los demás filtros no se aplican.'),lista,mas);
+}});

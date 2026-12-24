@@ -1,10 +1,21 @@
-# Integración pendiente de producción
-Proyecto japon-49890. No desplegar reglas nuevas sin revisar las existentes de EstuTit Japón.
-- Administrador: estutit_admins/{uid}, activo true, areas array con administrador.
-- Departamentos: mismo esquema, areas contiene el código del portal.
-- Estudiante: estutit_accesos_estudiantes/{uid}, activo true, expedienteId; expediente.estudianteUid debe coincidir con uid; habilitadoInscripcion true.
-- El catálogo compartido es estático por ahora.
-- Las reglas del servidor deben impedir lecturas ajenas, escalamiento de roles, modificaciones de otros requisitos, cambios de modalidad confirmada y escrituras sin auditoría. Las comprobaciones de interfaz no sustituyen reglas.
-- Verificar compatibilidad del esquema de administradores existente antes de asignar permisos.
-- No habilitar datos reales hasta probar usuarios sin permiso, estudiantes ajenos, concurrencia de inscripción, cambios de área y validación de Secretaría.
-- Pendientes: configuración web automática, carga XLSX, filtros adicionales, edición del catálogo, depuración global y pruebas de Firebase.
+# Integración
+## Puesta en marcha
+1. Firebase → Authentication → habilitar Correo electrónico/contraseña.
+2. Firebase → Firestore → Reglas: publicar `firestore.rules` completo. Incluye también las reglas de EstuTit, la encuesta y los respaldos: **no publicar el archivo del repositorio `estutitJapon`, está desactualizado y las borraría.**
+3. Entrar en `/` con usuario `administrador` y el código principal. Crear un administrador personal en Usuarios.
+4. Cargar el Excel, crear usuarios y generar códigos.
+
+## Cuentas
+Del usuario y el código se derivan (PBKDF2) un correo interno y una contraseña. El id de `requisitos_cuentas` es la huella de ese correo. No se guarda ningún código. Renovar un código crea otra cuenta y desactiva la anterior. La huella de la cuenta principal está en `core/config.js` y en `firestore.rules`; si se pierde su código hay que cambiarla en ambos.
+
+## Colecciones
+- `requisitos_expedientes/{cedula-huella}`: uno por estudiante, carrera y período.
+- `requisitos_notas`: motivos, separados para que un área no lea los de otra.
+- `requisitos_contactos`: correo y celular; solo administración.
+- `requisitos_historial`: inmutable; las reglas exigen una entrada por cada cambio de estado.
+- `requisitos_cuentas`, `requisitos_cursos`, `requisitos_registros`, `requisitos_config/listas`.
+
+## Límites conocidos
+- Firebase admite 100 altas de cuenta por hora desde una misma red (primera entrada de cada persona).
+- Solo se aceptan cédulas ecuatorianas válidas; no pasaportes.
+- El personal ve nombre, cédula y estados de todos los expedientes; no contactos ni motivos de otras áreas.

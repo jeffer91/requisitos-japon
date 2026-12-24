@@ -1,13 +1,37 @@
-import {conectar} from '../core/firebase.js';
-import {requisitos,modalidades,completo} from '../core/catalogo.js';
-import {signInWithEmailAndPassword,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {doc,getDocFromServer,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-const $=id=>document.getElementById(id),view=$('view'),login=$('login'),status=$('status');let auth,db,user,ref,data,tab='modalidad',epoch=0;
-function add(parent,tag,text){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e}
-function action(parent,text,fn){const b=add(parent,'button',text);b.onclick=async()=>{b.disabled=true;status.textContent='';try{await fn()}catch(e){status.textContent=e.message}finally{b.disabled=false}};return b}
-function reset(){epoch++;ref=null;data=null;view.replaceChildren();$('nav').hidden=true}
-async function load(){const u=user;if(!u)throw Error('Inicia sesión');reset();$('nav').hidden=false;const seq=++epoch;const mapping=await getDocFromServer(doc(db,'estutit_accesos_estudiantes',u.uid));if(!mapping.exists()||mapping.data().activo!==true||typeof mapping.data().expedienteId!=='string')throw Error('No tienes un expediente habilitado. Contacta con Titulación.');const target=doc(db,'estutit_expedientes',mapping.data().expedienteId);const snap=await getDocFromServer(target);if(seq!==epoch||user?.uid!==u.uid)return;if(!snap.exists()||snap.data().estudianteUid!==u.uid)throw Error('Expediente no autorizado');ref=target;data=snap.data();$('nav').hidden=false;render()}
-function render(){view.replaceChildren();if(!data)return;if(tab==='requisitos'){add(view,'h2','Mis requisitos');const count=requisitos.filter(c=>completo(data,c)).length;add(view,'p',count+' de '+requisitos.length+' completos');const p=add(view,'progress');p.max=requisitos.length;p.value=count;let etapa='';for(const c of requisitos){if(c.etapa!==etapa){etapa=c.etapa;add(view,'h3',etapa)}const x=data.requisitos?.[c.codigo]||{};add(view,'p',c.orden+'. '+c.nombre+' — '+(completo(data,c)?'Completo':'Pendiente'));if(c.doble)add(view,'small','Área: '+(x.area||'Sin verificar'));add(view,'small','Secretaría: '+(x.secretaria||'Sin verificar'))}return}
-add(view,'h2','Mi modalidad');if(data.modalidadTitulacion||data.inscripcion){add(view,'p',data.modalidadTitulacion||'Inscripción existente: consulta a Titulación');add(view,'small','Elección registrada. No puedes modificarla desde este portal.');return}if(data.habilitadoInscripcion!==true){add(view,'p','Tu inscripción todavía no está habilitada.');return}let selected='';for(const m of modalidades){const l=add(view,'label'),radio=add(l,'input');radio.type='radio';radio.name='modalidad';radio.onchange=()=>{selected=m;confirmar.disabled=!accept.checked};l.append(document.createTextNode(m))}const l=add(view,'label'),accept=add(l,'input');accept.type='checkbox';l.append(document.createTextNode('Comprendo que mi elección es definitiva y no podré modificarla por mi cuenta.'));const confirmar=action(view,'Confirmar definitivamente',async()=>{if(!selected||!accept.checked||!confirm('¿Confirmas definitivamente '+selected+'?'))return;const target=ref,uid=user.uid;await runTransaction(db,async tx=>{const m=await tx.get(doc(db,'estutit_accesos_estudiantes',uid));if(!m.exists()||m.data().activo!==true||m.data().expedienteId!==target.id)throw Error('Acceso revocado');const s=await tx.get(target),d=s.data();if(!s.exists()||d.estudianteUid!==uid||d.habilitadoInscripcion!==true||d.modalidadTitulacion||d.inscripcion)throw Error('Inscripción no disponible');tx.update(target,{modalidadTitulacion:selected,inscripcion:{estado:'Confirmada',bloqueada:true,aceptaCondiciones:true,versionCondiciones:'1.0',fecha:serverTimestamp(),usuario:uid}})});if(user?.uid!==uid)return;await load();status.textContent='Inscripción registrada y consultada nuevamente.'});confirmar.disabled=true;accept.onchange=()=>{confirmar.disabled=!selected||!accept.checked}}
-add(login,'h2','Acceso estudiantil');add(login,'p','Acceso con cuenta autorizada. Configuración web provisional del proyecto.');const cfg=add(login,'textarea');cfg.placeholder='Configuración web Firebase JSON';const email=add(login,'input');email.type='email';email.placeholder='Correo';const pass=add(login,'input');pass.type='password';pass.placeholder='Contraseña';action(login,'Iniciar sesión',async()=>{if(!auth){({auth,db}=conectar(JSON.parse(cfg.value)));onAuthStateChanged(auth,async u=>{reset();user=u;login.hidden=!!u;if(u){$('nav').hidden=false;try{await load()}catch(e){status.textContent=e.message}}})}await signInWithEmailAndPassword(auth,email.value,pass.value);pass.value=''});
-$('modalidad').onclick=()=>{tab='modalidad';render()};$('requisitos').onclick=()=>{tab='requisitos';render()};$('actualizar').onclick=()=>load().catch(e=>{status.textContent=e.message});$('salir').onclick=()=>signOut(auth);
+import {acceso} from '../core/cuentas.js';
+import {db,doc,runTransaction,serverTimestamp} from '../core/firebase.js';
+import {requisitos,modalidades,completo,estadoDe} from '../core/catalogo.js';
+import {expediente,nota} from '../core/datos.js';
+import {h,boton,decir,etiqueta,fecha} from '../core/ui.js';
+const nav=document.getElementById('nav'),vista=document.getElementById('vista');let cuenta,data,tab='requisitos';
+async function cargar(){data=await expediente(cuenta.expediente);if(!data)throw Error('Tu expediente no está disponible. Contacta con Titulación.');await render()}
+async function render(){
+  for(const b of nav.children)b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false');
+  vista.replaceChildren(h('h2',{},data.nombre),h('small',{},[data.carrera,data.periodo,data.sede].join(' · ')));
+  tab==='modalidad'?modalidad():await misRequisitos();
+}
+async function misRequisitos(){
+  const n=requisitos.filter(c=>completo(data,c)).length;vista.append(h('p',{},n+' de '+requisitos.length+' completos'),h('progress',{max:requisitos.length,value:n}));let etapa='';
+  for(const c of requisitos){
+    if(c.etapa!==etapa)vista.append(h('h3',{},etapa=c.etapa));
+    const caja=h('div',{className:'req'},h('strong',{},c.orden+'. '+c.nombre+' '),etiqueta(completo(data,c)?'Aprobado':[estadoDe(data,c.codigo,'area'),estadoDe(data,c.codigo,'secretaria')].includes('Rechazado')?'Rechazado':'Pendiente'));
+    if(c.doble)caja.append(h('small',{},'Área: '+estadoDe(data,c.codigo,'area')));caja.append(h('small',{},'Secretaría: '+estadoDe(data,c.codigo,'secretaria')));vista.append(caja);
+    for(const rol of ['area','secretaria'])if((rol==='secretaria'||c.doble)&&estadoDe(data,c.codigo,rol)==='Rechazado')nota(data.id,c.codigo,rol).then(t=>caja.append(h('p',{},'Motivo: '+t))).catch(()=>{});
+  }
+}
+function modalidad(){
+  if(data.modalidadTitulacion){vista.append(h('h3',{},'Tu modalidad: '+data.modalidadTitulacion),h('p',{className:'tenue'},'Registrada el '+fecha(data.inscripcion?.fecha)+'. Es definitiva; si hay un error, contacta con Titulación.'));return}
+  if(data.habilitado!==true){vista.append(h('p',{},'Tu inscripción todavía no está habilitada. Titulación te avisará.'));return}
+  let elegida='';const acepto=h('input',{type:'checkbox'}),activar=()=>{ok.disabled=!(elegida&&acepto.checked)};acepto.onchange=activar;
+  const ok=boton('Confirmar definitivamente',async()=>{
+    if(!confirm('¿Confirmas definitivamente «'+elegida+'»?'))return;const ref=doc(db,'requisitos_expedientes',data.id);
+    await runTransaction(db,async tx=>{const s=await tx.get(ref),d=s.data();if(!s.exists()||d.habilitado!==true||d.modalidadTitulacion)throw Error('La inscripción ya no está disponible.');tx.update(ref,{modalidadTitulacion:elegida,inscripcion:{estado:'Confirmada',aceptaCondiciones:true,versionCondiciones:'1.0',fecha:serverTimestamp()}})});
+    await cargar();decir('Inscripción registrada.','ok');
+  },'principal');
+  vista.append(h('h3',{},'Elige tu modalidad'),...modalidades.map(m=>h('label',{className:'marca'},h('input',{type:'radio',name:'m',onchange:()=>{elegida=m;activar()}}),m)),h('label',{className:'marca'},acepto,'Comprendo que mi elección es definitiva y no podré cambiarla por mi cuenta.'),ok);ok.disabled=true;
+}
+acceso({nodo:document.getElementById('login'),titulo:'Entrar',ayuda:'Usa tu cédula y el código personal que recibiste.',usuario:'Cédula',aceptar:c=>c.rol==='estudiante',async alEntrar(c,salir){
+  cuenta=c;nav.hidden=vista.hidden=false;
+  const t=(id,txt)=>{const b=boton(txt,()=>{tab=id;return render()});b.dataset.tab=id;return b};
+  nav.replaceChildren(t('requisitos','Mis requisitos'),t('modalidad','Mi modalidad'),boton('Actualizar',cargar),boton('Salir',salir));await cargar();
+}});

@@ -1,0 +1,377 @@
+rules_version = '2';
+service cloud.firestore {
+match /databases/{database}/documents {
+function txt(value, max) { return value is string && value.size() > 0 && value.size() <= max; }
+function email(value) { return txt(value, 254) && value.matches('^[^ @]+@[^ @]+[.][^ @]+$'); }
+function valid(d, uid) {
+return d.keys().hasAll(['uid','cedula','nombres','apellidos','carrera','modalidad','correoPersonal','celular','correoInstitucional','telegram','consentimiento','fechaRegistro','fechaActualizacion'])
+&& d.keys().hasOnly(['uid','cedula','nombres','apellidos','carrera','modalidad','correoPersonal','celular','correoInstitucional','telegram','consentimiento','fechaRegistro','fechaActualizacion'])
+&& d.uid == uid && uid.matches('^[a-zA-Z0-9]{20}$')
+&& d.cedula is string && d.cedula.matches('^[0-9]{10}$')
+&& txt(d.nombres,100) && txt(d.apellidos,100) && txt(d.carrera,160)
+&& d.modalidad in ['Presencial','En línea','Intensivo','Trayectoria profesional']
+&& email(d.correoPersonal) && email(d.correoInstitucional)
+&& d.celular is string && d.celular.matches('^[+]?[0-9]{9,15}$')
+&& d.telegram is string && d.telegram.size() <= 100
+&& d.consentimiento == true && d.fechaRegistro == request.time && d.fechaActualizacion == request.time;
+}
+match /estutit_estudiantes/{uid} {
+allow create: if valid(request.resource.data,uid)
+&& !exists(/databases/$(database)/documents/estutit_cedulas/$(request.resource.data.cedula))
+&& getAfter(/databases/$(database)/documents/estutit_cedulas/$(request.resource.data.cedula)).data.uid == uid;
+allow read, update, delete: if false;
+}
+match /estutit_cedulas/{cedula} {
+allow create: if cedula.matches('^[0-9]{10}$')
+&& request.resource.data.keys().hasOnly(['uid'])
+&& request.resource.data.uid is string
+&& request.resource.data.uid.matches('^[a-zA-Z0-9]{20}$')
+&& !exists(/databases/$(database)/documents/estutit_estudiantes/$(request.resource.data.uid))
+&& getAfter(/databases/$(database)/documents/estutit_estudiantes/$(request.resource.data.uid)).data.cedula == cedula;
+allow read, update, delete: if false;
+}
+match /estutit_solicitudes/{id} {
+allow create: if id.matches('^[a-zA-Z0-9]{20}$')
+&& request.resource.data.keys().hasOnly(['cedula','nombres','apellidos','correoPersonal','correoInstitucional','celular','telegram','consentimiento','estado','fechaRegistro'])
+&& request.resource.data.cedula is string && request.resource.data.cedula.matches('^[0-9]{10}$')
+&& txt(request.resource.data.nombres,100) && txt(request.resource.data.apellidos,100)
+&& email(request.resource.data.correoPersonal) && email(request.resource.data.correoInstitucional)
+&& request.resource.data.celular is string && request.resource.data.celular.matches('^[+]?[0-9]{9,15}$')
+&& request.resource.data.telegram is string && request.resource.data.telegram.size() <= 100
+&& request.resource.data.consentimiento == true
+&& request.resource.data.estado == 'Pendiente de aprobación' && request.resource.data.fechaRegistro == request.time;
+allow read, update, delete: if false;
+}
+function verified() {
+return request.auth != null && request.auth.token.email_verified == true;
+}
+function actasAdmin() {
+return verified() && exists(/databases/$(database)/documents/estutit_admins/$(request.auth.uid));
+}
+match /estutit_cronogramas_publicos/{id} {
+allow get: if resource.data.publicado == true;
+allow list: if request.query.limit != null && request.query.limit <= 100
+&& resource.data.publicado == true;
+allow create, update, delete: if false;
+}
+match /estutit_admins/{uid} {
+allow get: if verified() && request.auth.uid == uid;
+allow list, create, update, delete: if false;
+}
+function dayslot(d) {
+return txt(d.student,180) && txt(d.career,160) && txt(d.topic,200)
+&& d.day is string && d.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+&& d.start is string && d.start.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+&& d.end is string && d.end.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+&& d.createdAt == request.time;
+}
+function tribunal(t) {
+return t is map && t.keys().hasOnly(['name','email'])
+&& txt(t.name,120) && email(t.email);
+}
+function actaValid(d) {
+return d.keys().hasOnly(['cedula','student','career','topic','day','start','end','tribunal','createdAt'])
+&& d.cedula is string && d.cedula.matches('^[0-9]{10}$') && dayslot(d)
+&& d.tribunal is list && d.tribunal.size() == 3
+&& tribunal(d.tribunal[0]) && tribunal(d.tribunal[1]) && tribunal(d.tribunal[2])
+&& d.tribunal[0].email != d.tribunal[1].email && d.tribunal[0].email != d.tribunal[2].email
+&& d.tribunal[1].email != d.tribunal[2].email;
+}
+match /estutit_actas_complexivo/{id} {
+allow get, list: if actasAdmin();
+allow create: if actasAdmin() && id.matches('^[0-9]{10}_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}$')
+&& actaValid(request.resource.data);
+allow update, delete: if false;
+}
+function validAssignment(d) {
+return d.keys().hasOnly(['actaId','slot','student','career','topic','day','start','end','teacherName','teacherEmail','createdAt'])
+&& d.actaId is string && d.actaId.matches('^[0-9]{10}_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}$')
+&& d.slot is int && d.slot >= 0 && d.slot <= 2 && dayslot(d)
+&& txt(d.teacherName,120) && email(d.teacherEmail);
+}
+function ownAssignment(d) {
+return verified() && d.teacherEmail == request.auth.token.email;
+}
+function bounded(n,max) {
+return (n is int || n is float) && n >= 0 && n <= max;
+}
+function evaluation(d) {
+return d.scores is list && d.scores.size() == 5
+&& bounded(d.scores[0],3) && bounded(d.scores[1],2)
+&& bounded(d.scores[2],2) && bounded(d.scores[3],2) && bounded(d.scores[4],1)
+&& d.submittedUid == request.auth.uid && d.submittedAt == request.time;
+}
+match /estutit_evaluaciones_complexivo/{id} {
+allow get, list: if actasAdmin() || ownAssignment(resource.data);
+allow create: if actasAdmin() && validAssignment(request.resource.data);
+allow update: if ownAssignment(resource.data)
+&& !('submittedAt' in resource.data)
+&& request.resource.data.diff(resource.data).affectedKeys().hasOnly(['scores','submittedAt','submittedUid'])
+&& evaluation(request.resource.data);
+allow delete: if false;
+}
+function encuestaClave(clave) {
+return clave is string && clave.size() == 64
+&& hashing.sha256(clave).toHexString().lower() in ['4efb33cb90762b75036d482f9639e99f033a6f4f07bd058ac78cc60ad8a57dbb'];
+}
+function encuestaAdmin() {
+let s = getAfter(/databases/$(database)/documents/estutit_encuesta_sesiones/admin).data;
+return s.fecha == request.time && encuestaClave(s.clave);
+}
+function encuestaTexto(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+match /estutit_encuesta_sesiones/admin {
+allow create, update: if request.resource.data.keys().hasOnly(['clave','fecha'])
+&& request.resource.data.fecha == request.time && encuestaClave(request.resource.data.clave);
+allow read, delete: if false;
+}
+match /estutit_encuesta_perfiles/{cedula} {
+allow get: if cedula.matches('^[0-9]{10}$');
+allow list: if false;
+allow create, update: if cedula.matches('^[0-9]{10}$') && encuestaAdmin()
+&& request.resource.data.keys().hasOnly(['nombres','apellidos','carrera','periodo','sede'])
+&& encuestaTexto(request.resource.data.nombres, 1, 120) && encuestaTexto(request.resource.data.apellidos, 1, 120)
+&& encuestaTexto(request.resource.data.carrera, 1, 160)
+&& encuestaTexto(request.resource.data.periodo, 0, 80) && encuestaTexto(request.resource.data.sede, 0, 80);
+allow delete: if encuestaAdmin();
+}
+match /estutit_encuestas/{id} {
+allow create: if id.matches('^[a-zA-Z0-9]{20}$')
+&& request.resource.data.keys().hasOnly(['v','llave','iv','datos','fecha'])
+&& request.resource.data.v == 1 && request.resource.data.fecha == request.time
+&& encuestaTexto(request.resource.data.llave, 80, 100) && encuestaTexto(request.resource.data.iv, 16, 16)
+&& encuestaTexto(request.resource.data.datos, 40, 20000);
+allow list: if request.query.limit != null && request.query.limit <= 100;
+allow get, update: if false;
+allow delete: if encuestaAdmin();
+}
+match /estutit_encuesta_config/publica {
+allow get: if true;
+allow create, update: if encuestaAdmin() && request.resource.data.keys().hasOnly(['llavePublica','actualizado'])
+&& encuestaTexto(request.resource.data.llavePublica, 80, 100);
+allow list, delete: if false;
+}
+match /estutit_encuesta_config/{clave} {
+allow get, write: if encuestaClave(clave);
+match /{coleccion}/{id} {
+allow read, write: if encuestaClave(clave)
+&& coleccion in ['estutit_encuesta_perfiles','estutit_encuestas','estutit_seguimiento','estutit_encuesta_historial'];
+}
+}
+match /estutit_seguimiento/{id} { allow read, write: if false; }
+match /estutit_encuesta_historial/{id} { allow read, write: if false; }
+function isOwner(uid) {
+return request.auth != null && request.auth.uid == uid;
+}
+match /usuarios/{uid}/respaldos/{space} {
+allow read: if isOwner(uid);
+allow create, update: if isOwner(uid)
+&& request.resource.data.keys().hasOnly(['version','revision','count','salt','iv','format','autoDay','updatedAt'])
+&& request.resource.data.version == 1
+&& request.resource.data.revision is string
+&& request.resource.data.revision.size() == 36
+&& request.resource.data.count is int
+&& request.resource.data.count >= 1
+&& request.resource.data.count <= 38
+&& request.resource.data.salt is string
+&& request.resource.data.iv is string
+&& request.resource.data.format in ['gzip','json']
+&& request.resource.data.autoDay is string
+&& request.resource.data.updatedAt == request.time;
+allow delete: if false;
+match /fragmentos/{fragment} {
+allow read: if isOwner(uid);
+allow create: if isOwner(uid)
+&& request.resource.data.keys().hasOnly(['data'])
+&& request.resource.data.data is string
+&& request.resource.data.data.size() <= 160000;
+allow update, delete: if false;
+}
+}
+    // === INICIO REQUISITOS JAPÓN ===
+    // La cuenta se identifica con la huella del correo interno, que sale del usuario y su código.
+    function rqId() { return hashing.sha256(request.auth.token.email).toHexString().lower(); }
+    function rqPrincipal(id) { return id == 'edc0eec92d1b7e34bf369623efce12cff958425ffb8695c5dc6d71cbb10a7bd8'; }
+    function rqCuenta() { return get(/databases/$(database)/documents/requisitos_cuentas/$(rqId())).data; }
+    function rqRol(rol) { return request.auth != null && rqCuenta().activo == true && rqCuenta().rol == rol; }
+    function rqAdmin() { return rqRol('admin'); }
+    function rqArea(area) { return rqRol('area') && rqCuenta().area == area; }
+    function rqCoord(carrera) { return rqRol('coordinador') && carrera in rqCuenta().carreras; }
+    function rqPersonal() { return rqRol('admin') || rqRol('area') || rqRol('coordinador'); }
+    function rqAreas() {
+      return {'AD':'secretaria','COM':'titulacion','MC':'academico','PPP':'practicas','BC':'vinculacion','ING':'ingles',
+        'EJ':'ejes','TIT':'titulacion','AL':'biblioteca','EM':'medico','CNA':'financiero','C':'secretaria'};
+    }
+    function rqDobles() { return ['COM','MC','PPP','BC','ING','EJ','TIT','AL','EM','CNA']; }
+    function rqEstados() { return ['Sin verificar','Pendiente','Aprobado','Rechazado']; }
+    function rqTexto(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+
+    function rqCuentaValida(d) {
+      return d.keys().hasOnly(['usuario','nombre','rol','area','carreras','cedula','expediente','carrera','activo','creado','actualizado','por'])
+        && rqTexto(d.usuario,3,40) && rqTexto(d.nombre,1,120) && d.activo is bool
+        && (d.rol == 'admin'
+          || (d.rol == 'area' && d.area in rqAreas().values())
+          || (d.rol == 'coordinador' && d.carreras is list && d.carreras.size() > 0)
+          || (d.rol == 'estudiante' && d.usuario == d.cedula && rqTexto(d.expediente,21,21) && rqTexto(d.carrera,1,160)));
+    }
+    match /requisitos_cuentas/{id} {
+      // El id solo se obtiene conociendo usuario y código; no se puede listar.
+      allow get: if true;
+      allow list: if rqAdmin() || (resource.data.rol == 'estudiante' && rqCoord(resource.data.carrera));
+      allow create: if rqCuentaValida(request.resource.data) && id.matches('^[0-9a-f]{64}$')
+        && ((rqPrincipal(id) && request.auth != null && rqId() == id && request.resource.data.rol == 'admin')
+          || rqAdmin()
+          || (request.resource.data.rol == 'estudiante' && rqCoord(request.resource.data.carrera)
+            && getAfter(/databases/$(database)/documents/requisitos_expedientes/$(request.resource.data.expediente)).data.carrera == request.resource.data.carrera
+            && getAfter(/databases/$(database)/documents/requisitos_expedientes/$(request.resource.data.expediente)).data.cedula == request.resource.data.cedula));
+      allow update: if !rqPrincipal(id) && request.resource.data.activo == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activo','actualizado'])
+        && (rqAdmin() || (resource.data.rol == 'estudiante' && rqCoord(resource.data.carrera)));
+      allow delete: if false;
+    }
+
+    function rqDatos(d) {
+      return rqTexto(d.nombre,1,120) && rqTexto(d.busca,1,120) && rqTexto(d.sede,1,80) && rqTexto(d.modalidad,1,80);
+    }
+    function rqDosSin() { return {'area':'Sin verificar','secretaria':'Sin verificar'}; }
+    function rqInicial() {
+      return {'AD':{'secretaria':'Sin verificar'},'COM':rqDosSin(),'MC':rqDosSin(),'PPP':rqDosSin(),'BC':rqDosSin(),'ING':rqDosSin(),
+        'EJ':rqDosSin(),'TIT':rqDosSin(),'AL':rqDosSin(),'EM':rqDosSin(),'CNA':rqDosSin(),'C':{'secretaria':'Sin verificar'}};
+    }
+    // Secretaría solo puede estar Aprobada si el área aprobó, así que basta con revisar Secretaría.
+    function rqCompletos(r) {
+      return r.AD.secretaria == 'Aprobado' && r.COM.secretaria == 'Aprobado' && r.MC.secretaria == 'Aprobado'
+        && r.PPP.secretaria == 'Aprobado' && r.BC.secretaria == 'Aprobado' && r.ING.secretaria == 'Aprobado'
+        && r.EJ.secretaria == 'Aprobado' && r.TIT.secretaria == 'Aprobado' && r.AL.secretaria == 'Aprobado'
+        && r.EM.secretaria == 'Aprobado' && r.CNA.secretaria == 'Aprobado';
+    }
+    // Cambio de área: solo su requisito; si Secretaría ya había aprobado, vuelve a Pendiente.
+    function rqCambioArea(a, n, c) {
+      return c in rqDobles() && (rqAdmin() || rqArea(rqAreas()[c])) && n.area in rqEstados()
+        && n.keys().hasOnly(['area','secretaria'])
+        && n.secretaria == (n.area != a.area && a.secretaria == 'Aprobado' ? 'Pendiente' : a.secretaria);
+    }
+    function rqCambioSecretaria(a, n, c, todos) {
+      return (rqAdmin() || rqArea('secretaria')) && n.secretaria in rqEstados()
+        && n.diff(a).affectedKeys().hasOnly(['secretaria'])
+        && (n.secretaria != 'Aprobado' || !(c in rqDobles()) || n.area == 'Aprobado')
+        && (n.secretaria != 'Aprobado' || c != 'C' || rqCompletos(todos));
+    }
+    // Todo cambio deja, en la misma operación, su historial y (si es rechazo) el motivo.
+    function rqAuditado(id, u, anterior, nuevo) {
+      let hist = getAfter(/databases/$(database)/documents/requisitos_historial/$(u.hist)).data;
+      return hist.expediente == id && hist.codigo == u.codigo && hist.rol == u.rol && hist.fecha == request.time
+        && hist.anterior == anterior && hist.nuevo == nuevo
+        && (nuevo != 'Rechazado' || rqMotivo(id + '_' + u.codigo + '_' + u.rol));
+    }
+    function rqMotivo(nota) {
+      let motivo = getAfter(/databases/$(database)/documents/requisitos_notas/$(nota)).data;
+      return motivo.texto.size() > 0 && motivo.fecha == request.time;
+    }
+    function rqCambioEstado(id) {
+      let a = resource.data.requisitos;
+      let n = request.resource.data.requisitos;
+      let u = request.resource.data.ultimo;
+      let c = u.codigo;
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['requisitos','ultimo','actualizado'])
+        && n.diff(a).affectedKeys().hasOnly([c,'C'])
+        && (c == 'C' || n.C.secretaria == (a.C.secretaria == 'Aprobado' && !rqCompletos(n) ? 'Pendiente' : a.C.secretaria))
+        && ((u.rol == 'area' && rqCambioArea(a[c],n[c],c) && rqAuditado(id,u,a[c].area,n[c].area))
+          || (u.rol == 'secretaria' && rqCambioSecretaria(a[c],n[c],c,n) && rqAuditado(id,u,a[c].secretaria,n[c].secretaria)));
+    }
+    function rqInscripcion(id) {
+      let d = request.resource.data;
+      return rqRol('estudiante') && rqCuenta().expediente == id && resource.data.habilitado == true
+        && !('modalidadTitulacion' in resource.data) && !('inscripcion' in resource.data)
+        && d.diff(resource.data).affectedKeys().hasOnly(['modalidadTitulacion','inscripcion'])
+        && d.modalidadTitulacion in ['Proyecto Experimental','Artículo Científico','Examen Complexivo']
+        && d.inscripcion.keys().hasOnly(['estado','aceptaCondiciones','versionCondiciones','fecha'])
+        && d.inscripcion.estado == 'Confirmada' && d.inscripcion.aceptaCondiciones == true
+        && d.inscripcion.versionCondiciones == '1.0' && d.inscripcion.fecha == request.time;
+    }
+    function rqEdicionAdmin() {
+      let d = request.resource.data;
+      return rqAdmin() && rqDatos(d) && d.habilitado is bool
+        && d.diff(resource.data).affectedKeys().hasOnly(['nombre','busca','sede','modalidad','habilitado','modalidadTitulacion','inscripcion','ultimo','actualizado'])
+        && (d.get('modalidadTitulacion','') == resource.data.get('modalidadTitulacion','')
+          || (!('modalidadTitulacion' in d) && !('inscripcion' in d)));
+    }
+    match /requisitos_expedientes/{id} {
+      allow get: if rqPersonal() || (rqRol('estudiante') && rqCuenta().expediente == id);
+      allow list: if rqPersonal();
+      allow create: if id.matches('^[0-9]{10}-[0-9a-f]{10}$') && id.split('-')[0] == request.resource.data.cedula
+        && request.resource.data.keys().hasOnly(['cedula','nombre','busca','carrera','periodo','sede','modalidad','requisitos','habilitado','origen','creado','actualizado','por'])
+        && rqDatos(request.resource.data) && rqTexto(request.resource.data.carrera,1,160) && rqTexto(request.resource.data.periodo,1,80)
+        && request.resource.data.requisitos == rqInicial() && request.resource.data.habilitado == false
+        && (rqAdmin() || rqCoord(request.resource.data.carrera));
+      allow update: if rqCambioEstado(id) || rqInscripcion(id) || rqEdicionAdmin()
+        || (rqCoord(resource.data.carrera) && rqDatos(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre','busca','actualizado']));
+      allow delete: if false;
+    }
+    match /requisitos_historial/{id} {
+      allow read: if rqAdmin() || rqArea('secretaria');
+      allow create: if (rqAdmin() || rqRol('area'))
+        && request.resource.data.keys().hasOnly(['expediente','codigo','rol','anterior','nuevo','observacion','usuario','nombre','fecha'])
+        && request.resource.data.usuario == rqCuenta().usuario && request.resource.data.nombre == rqCuenta().nombre
+        && request.resource.data.fecha == request.time && rqTexto(request.resource.data.observacion,0,500)
+        && getAfter(/databases/$(database)/documents/requisitos_expedientes/$(request.resource.data.expediente)).data.ultimo.hist == id;
+      allow update, delete: if false;
+    }
+    // Motivos aparte del expediente: un área no lee los de otra (por ejemplo, los médicos).
+    match /requisitos_notas/{id} {
+      allow get: if rqAdmin() || rqArea('secretaria') || rqArea(rqAreas()[id.split('_')[1]])
+        || (rqRol('estudiante') && rqCuenta().expediente == id.split('_')[0]);
+      allow create, update: if request.resource.data.keys().hasOnly(['texto','usuario','fecha'])
+        && rqTexto(request.resource.data.texto,0,500) && request.resource.data.fecha == request.time
+        && request.resource.data.usuario == rqCuenta().usuario
+        && (rqAdmin() || (id.split('_')[2] == 'area' && rqArea(rqAreas()[id.split('_')[1]]))
+          || (id.split('_')[2] == 'secretaria' && rqArea('secretaria')));
+      allow list, delete: if false;
+    }
+    match /requisitos_contactos/{id} {
+      allow get: if rqAdmin();
+      allow create, update: if request.resource.data.keys().hasOnly(['correo','celular','actualizado','por'])
+        && (rqAdmin() || (rqRol('coordinador')
+          && getAfter(/databases/$(database)/documents/requisitos_expedientes/$(id)).data.carrera in rqCuenta().carreras));
+      allow list, delete: if false;
+    }
+    match /requisitos_config/listas {
+      allow get: if rqPersonal();
+      allow create, update: if rqAdmin() && request.resource.data.keys().hasOnly(['carreras','periodos','sedes','modalidades']);
+    }
+    // El QR lleva el id del curso (20 caracteres al azar). Se puede abrir con él, pero no listar.
+    function rqCursoValido(d) {
+      return d.keys().hasOnly(['nombre','docente','carrera','periodo','sede','modalidad','activo','cierra','por','creado'])
+        && rqTexto(d.nombre,1,80) && rqTexto(d.docente,1,120) && rqTexto(d.carrera,1,160) && rqTexto(d.periodo,1,80)
+        && rqTexto(d.sede,1,80) && rqTexto(d.modalidad,1,80) && d.activo is bool && d.cierra is timestamp
+        && d.cierra < request.time + duration.value(61, 'd');
+    }
+    match /requisitos_cursos/{id} {
+      allow get: if true;
+      allow list: if rqAdmin() || rqCoord(resource.data.carrera);
+      allow create: if id.matches('^[a-zA-Z0-9]{20}$') && rqCursoValido(request.resource.data)
+        && (rqAdmin() || rqCoord(request.resource.data.carrera));
+      allow update: if rqCursoValido(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activo','cierra'])
+        && (rqAdmin() || rqCoord(resource.data.carrera));
+      allow delete: if false;
+    }
+    function rqRegistroValido(d, curso) {
+      return d.keys().hasOnly(['curso','cedula','nombre','correo','celular','carrera','periodo','sede','modalidad','alta','consentimiento','estado','fecha'])
+        && d.cedula.matches('^[0-9]{10}$') && rqTexto(d.nombre,3,120) && email(d.correo) && d.celular.matches('^[+]?[0-9]{9,15}$')
+        && d.alta.matches('^[0-9a-f]{64}$') && d.consentimiento == true && d.estado == 'Pendiente' && d.fecha == request.time
+        && curso.activo == true && request.time < curso.cierra
+        && d.carrera == curso.carrera && d.periodo == curso.periodo && d.sede == curso.sede && d.modalidad == curso.modalidad;
+    }
+    match /requisitos_registros/{id} {
+      allow create: if id == request.resource.data.curso + '_' + request.resource.data.cedula
+        && rqRegistroValido(request.resource.data, get(/databases/$(database)/documents/requisitos_cursos/$(request.resource.data.curso)).data);
+      allow read: if rqAdmin() || rqCoord(resource.data.carrera);
+      allow update: if (rqAdmin() || rqCoord(resource.data.carrera)) && request.resource.data.estado == 'Aprobado'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado','revisadoPor','revisado']);
+      allow delete: if resource.data.estado == 'Pendiente' && (rqAdmin() || rqCoord(resource.data.carrera));
+    }
+    // === FIN REQUISITOS JAPÓN ===
+match /{document=**} { allow read, write: if false; }
+}
+}
