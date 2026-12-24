@@ -33,12 +33,15 @@ const ALIAS={cedula:['cedula','identificacion','numero de cedula','ci','document
 // Lista para un plan. Tolera filas con columnas corridas: carrera, sede y correo se buscan por su contenido.
 const COMUNES=new Set(['tecnologia','tecnologico','tecnico','superior','tecnica','carrera']);
 const palabras=t=>norm(t).split(/[^a-z0-9]+/).filter(x=>x.length>4&&!COMUNES.has(x));
+const DEBILES=new Set(['educacion','administracion','gestion','desarrollo','integral','humano']); // compartidas por varias carreras
+// Acepta un error de tipeo, pero no une carreras distintas que solo comparten una palabra general.
 export function parecida(v,lista){
   const p=palabras(v);if(!p.length||String(v).includes('@'))return '';
   const e=lista.find(x=>norm(x)===norm(v));if(e)return e;
-  const n=lista.map(x=>{const q=palabras(x);return [x,p.filter(y=>q.includes(y)).length*10-q.length]}).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
+  const n=lista.map(x=>{const q=palabras(x),c=p.filter(y=>q.includes(y));return [x,c.length===p.length||c.some(y=>!DEBILES.has(y))&&c.length>=p.length/2?c.length*10-q.length:0]}).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
   return n.length&&(n.length===1||n[0][1]>n[1][1])?n[0][0]:'';
 }
+const sedeDe=(t,sedes)=>sedes.find(y=>norm(y)===norm(t))||(/matriz|pomasqui/.test(norm(t))&&(sedes.find(y=>/matriz|pomasqui/.test(norm(y)))||sedes.find(y=>norm(y)==='quito')))||parecida(t,sedes);
 export function leerLista(matriz,{carreras=[],sedes=[]}={}){
   const ini=matriz.findIndex(f=>f.some(c=>ALIAS.cedula.includes(norm(c))));if(ini<0)throw Error('No encontré una columna llamada "cedula".');
   const col={};matriz[ini].forEach((t,i)=>{for(const k in ALIAS)if(!(k in col)&&ALIAS[k].includes(norm(t)))col[k]=i});
@@ -50,7 +53,7 @@ export function leerLista(matriz,{carreras=[],sedes=[]}={}){
     const cerca='carrera' in col?f.slice(col.carrera,col.carrera+3):[],correos=f.map(x=>limpio(x).toLowerCase()).filter(correoValido),tel=celular(v('celular'));
     let carrera='',visto='';for(const x of cerca)if(!carrera){carrera=parecida(x,carreras);if(carrera)visto=limpio(x)}
     const lugar='sede' in col?f.slice(Math.max(0,col.sede-1),col.sede+1).map(limpio).filter(Boolean):[]; // solo cerca de su columna: otras hablan de dónde está la carpeta
-    filas.push({fila,cedula:ced,nombre:(v('nombre')||limpio(v('apellidos')+' '+v('nombres'))).toUpperCase().slice(0,120),carrera,textoCarrera:visto||limpio(cerca.find(x=>limpio(x)&&!String(x).includes('@'))||''),sede:lugar.map(x=>parecida(x,sedes)||sedes.find(y=>norm(y)===norm(x))).find(Boolean)||'',correo:correos[0]||'',celular:celularValido(tel)?tel:''});
+    filas.push({fila,cedula:ced,nombre:(v('nombre')||limpio(v('apellidos')+' '+v('nombres'))).toUpperCase().slice(0,120),carrera,textoCarrera:visto||limpio(cerca.find(x=>limpio(x)&&!String(x).includes('@')&&!/examen|articulo|proyecto|trabajo/.test(norm(x)))||''),sede:lugar.map(x=>sedeDe(x,sedes)).find(Boolean)||'',correo:correos[0]||'',celular:celularValido(tel)?tel:''});
   });
   return {filas,invalidas,repetidas};
 }

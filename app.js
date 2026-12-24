@@ -8,7 +8,7 @@ import {leerArchivo} from './core/excel.js';
 import {copia} from './core/copia.js';
 import {sincronizar} from './sincronia.js';
 import {menu} from './core/menu.js';
-import {OFICIALES,ANTERIORES,cotejar,carreraDe,claveCarrera,proponer} from './core/carreras.js';
+import {cotejar,carreraDe,claveCarrera,opcionesCarrera} from './core/carreras.js';
 import {validar} from './departamentos/validar.js';
 import {vistaCursos} from './coordinacion/modulo.js';
 const nav=document.getElementById('nav'),vista=document.getElementById('vista');let cuenta,l,pl=[];
@@ -78,7 +78,7 @@ async function estudiantes(){
     r.length?paginado(lista,r,x=>h('div',{},x.map(fila))):lista.replaceChildren(h('p',{className:'tenue'},'Ningún estudiante cumple ese filtro.'));
   }
   alEscribir(t,ver);ca.onchange=li.onchange=re.onchange=ve.onchange=ver;
-  vista.replaceChildren(h('h2',{},'Estudiantes'),h('div',{className:'linea'},campo('Buscar',t),campo('Lista',li),campo('Carrera',ca),campo('Requisito',re),campo('Mostrar',ve)),resumen,h('div',{className:'leyenda'},Object.entries(situaciones).map(([k,[x,y]])=>h('span',{},h('span',{className:'ind '+k,'aria-hidden':'true'},h('i',{},x)),y))),n,lista,h('details',{},h('summary',{},'Opciones de datos'),boton('Traer nuevos de Firebase',async()=>{await traer(true);await estudiantes()}),boton('Volver a descargar todo',async()=>{if(!confirm('Gasta una lectura por estudiante. Úsalo solo si algo no coincide. ¿Continuar?'))return;const k=await copia.recargar();await estudiantes();decir(k+' expedientes descargados.','ok')})));ver();
+  vista.replaceChildren(h('h2',{},'Estudiantes'),avisoCarreras(estudiantes),h('div',{className:'linea'},campo('Buscar',t),campo('Lista',li),campo('Carrera',ca),campo('Requisito',re),campo('Mostrar',ve)),resumen,h('div',{className:'leyenda'},Object.entries(situaciones).map(([k,[x,y]])=>h('span',{},h('span',{className:'ind '+k,'aria-hidden':'true'},h('i',{},x)),y))),n,lista,h('details',{},h('summary',{},'Opciones de datos'),boton('Traer nuevos de Firebase',async()=>{await traer(true);await estudiantes()}),boton('Volver a descargar todo',async()=>{if(!confirm('Gasta una lectura por estudiante. Úsalo solo si algo no coincide. ¿Continuar?'))return;const k=await copia.recargar();await estudiantes();decir(k+' expedientes descargados.','ok')})));ver();
 }
 // Planes: primero se elige el plan y después se carga su lista. Es lo único que ven las áreas.
 let plan='';
@@ -87,31 +87,31 @@ async function vistaPlanes(){
   const cuantos=n=>copia.lista.filter(r=>r.proceso===n).length,sal=h('div'),f=h('input',{type:'file',accept:'.xlsx,.xls,.csv'});
   const tipo=h('input',{list:'tipos',maxLength:50,placeholder:'Ej.: Plan de contingencia'}),per=h('input',{maxLength:25,placeholder:'Ej.: 2026-2 o 2.º llamado'});
   const tarjeta=p=>h('div',{className:'plan'+(p.nombre===plan?' elegido':'')},h('button',{type:'button',className:'enlace','aria-pressed':p.nombre===plan,onclick:()=>{plan=p.nombre;vistaPlanes()}},p.nombre),h('small',{},cuantos(p.nombre)+' estudiantes'),
-    h('label',{className:'marca'},h('input',{type:'checkbox',checked:p.activo,onchange:async e=>{const v=e.target.checked;try{const n=pl.map(x=>x.nombre===p.nombre?{...x,activo:v}:x);await guardarPlanes(n);pl=n;decir(v?'Las áreas ya ven «'+p.nombre+'».':'Las áreas dejaron de ver «'+p.nombre+'». Nada se borra.','ok')}catch(x){e.target.checked=!v;decir(x.message,'error')}}}),'Lo ven las áreas'));
+    h('label',{className:'marca'},h('input',{type:'checkbox',checked:p.activo,onchange:async e=>{const v=e.target.checked;try{const n=pl.map(x=>x.nombre===p.nombre?{...x,activo:v}:x);await guardarPlanes(n);pl=n;decir(v?'Las áreas ya ven «'+p.nombre+'».':'Las áreas dejaron de ver «'+p.nombre+'». Nada se borra.','ok')}catch(x){e.target.checked=!v;decir(x.message,'error')}}}),'Lo ven las áreas'),cuantos(p.nombre)?'':boton('Eliminar plan',async()=>{if(!confirm('¿Eliminar «'+p.nombre+'»? No tiene estudiantes.'))return;const n=pl.filter(x=>x.nombre!==p.nombre);await guardarPlanes(n);pl=n;await vistaPlanes()},'enlace'));
   const crear=h('details',{open:!pl.length},h('summary',{},'Crear un plan'),h('datalist',{id:'tipos'},['Plan de contingencia','Titulación regular'].map(x=>h('option',{value:x}))),h('div',{className:'linea'},campo('Plan',tipo),campo('Período o llamado',per),boton('Crear plan',async()=>{
     const nombre=limpio(tipo.value+' '+per.value);if(!limpio(tipo.value))throw Error('Escribe el nombre del plan.');if(pl.some(p=>norm(p.nombre)===norm(nombre)))throw Error('Ese plan ya existe.');
     const n=[...pl,{nombre,activo:true}];await guardarPlanes(n);pl=n;plan=nombre;await vistaPlanes();decir('Plan creado. Ahora carga su lista.','ok')},'principal')));
-  vista.replaceChildren(h('h2',{},'Planes de titulación'),h('h3',{},'1. Elige el plan'),h('div',{className:'planes'},pl.map(tarjeta)),crear,
+  vista.replaceChildren(h('h2',{},'Planes de titulación'),avisoCarreras(vistaPlanes),h('h3',{},'1. Elige el plan'),h('div',{className:'planes'},pl.map(tarjeta)),crear,
     ...(plan?[h('h3',{},'2. Carga la lista de «'+plan+'»'),h('p',{className:'tenue'},'Excel con la cédula. Si trae más columnas no importa: solo se toma la lista, no los estados ni los pagos.'),h('div',{className:'linea'},campo('Archivo',f),boton('Revisar',async()=>revisar(await leerArchivo(f.files[0]),sal),'principal'),cuantos(plan)?boton('Ver la lista',()=>{Object.assign(filtroControl,{lista:plan,texto:'',carrera:'',ver:'todos'});return ir('Estudiantes')}):''),sal,agregarDeBase()]:pl.length?[h('p',{className:'tenue'},'Toca un plan para cargar o ver su lista.')]:[]));
 }
 function agregarDeBase(){const ca=selector(l.carreras,'','Todas las carreras');return h('details',{},h('summary',{},'O agregar estudiantes que ya están en la base'),h('div',{className:'linea'},campo('Carrera',ca),boton('Agregar',async()=>{const r=filtrar({carrera:ca.value}).filter(x=>x.proceso!==plan);if(!r.length)throw Error('Todos ya están en este plan.');if(!confirm('¿Agregar '+r.length+' estudiantes a «'+plan+'»?'))return;await alPlan(r.map(x=>x.id))})))}
 async function alPlan(ids){await marcarPlan(ids,plan,k=>decir('Agregando '+k+' de '+ids.length+'…'));await vistaPlanes();decir(ids.length+' estudiantes agregados a «'+plan+'».','ok')}
 function revisar(matriz,sal){
-  const x=leerLista(matriz,l),base=new Map();for(const r of copia.lista){const o=base.get(r.cedula);if(!o||r.periodo>o.periodo)base.set(r.cedula,r)} // con varios expedientes, el más reciente
+  const opciones=opcionesCarrera(l.carreras),x=leerLista(matriz,{carreras:opciones,sedes:l.sedes}),base=new Map();for(const r of copia.lista){const o=base.get(r.cedula);if(!o||r.periodo>o.periodo)base.set(r.cedula,r)} // con varios expedientes, el más reciente
   const si=x.filas.filter(q=>base.has(q.cedula)),nuevos=x.filas.filter(q=>!base.has(q.cedula)&&q.nombre),sinDatos=x.filas.filter(q=>!base.has(q.cedula)&&!q.nombre);
   const pone=si.filter(q=>base.get(q.cedula).proceso!==plan),otro=pone.filter(q=>base.get(q.cedula).proceso);
   // Una cédula válida puede ser de otra persona: se avisa si los nombres no se parecen.
   const distintos=si.filter(q=>q.nombre&&norm(q.nombre).split(' ').filter(w=>w.length>2&&base.get(q.cedula).busca.split(' ').includes(w)).length<2);
-  const campos=nuevos.map(q=>{const c=selector(l.carreras,proponer(l.carreras,q.textoCarrera,q.carrera),'Elige la carrera'),s=selector([...new Set([...l.sedes,'Sin sede'])],q.sede||'Sin sede');c.ariaLabel='Carrera de '+q.nombre;s.ariaLabel='Sede de '+q.nombre;return {q,c,s}});
+  const campos=nuevos.map(q=>{const j=cotejar(q.textoCarrera),c=selector(opciones,j.oficial||q.carrera,'Elige la carrera'),s=selector([...new Set([...l.sedes,'Sin sede'])],q.sede||'Sin sede');c.ariaLabel='Carrera de '+q.nombre;s.ariaLabel='Sede de '+q.nombre;return {q,c,s,duda:!j.seguro}});
   const total=pone.length+nuevos.length,avisos=(t,xs)=>xs.length?h('div',{className:'aviso-lista'},h('strong',{},t),h('p',{},xs.join('; '))):'';
   sal.replaceChildren(h('p',{className:'total'},h('strong',{},x.filas.length),' estudiantes en el archivo: ',pone.length+' ya están en la base, '+nuevos.length+' son nuevos'+(si.length-pone.length?' y '+(si.length-pone.length)+' ya estaban en este plan':'')+'.'),
     avisos('Repetidos en el archivo (se cuentan una vez)',x.repetidas.map(q=>'fila '+q.fila+', '+q.cedula)),avisos('Cédulas que no son válidas (no se cargan)',x.invalidas.map(q=>'fila '+q.fila+', '+q.cedula)),avisos('Sin nombre y fuera de la base (no se cargan)',sinDatos.map(q=>q.cedula)),
     avisos('El nombre no coincide con la base; revisa la cédula',distintos.map(q=>q.cedula+': '+q.nombre+' / en la base: '+base.get(q.cedula).nombre)),avisos('Pasarán a este plan desde otro',otro.map(q=>base.get(q.cedula).nombre+' ('+base.get(q.cedula).proceso+')')),
-    campos.length?h('div',{},h('h3',{},'Completa los nuevos'),h('p',{className:'tenue'},'La carrera se propone según el archivo. Si está vacía, elígela: el nombre puede ser de una malla anterior.'),tabla(['Cédula','Nombre','En el archivo','Carrera','Sede'],campos.map(({q,c,s})=>[q.cedula,q.nombre,q.textoCarrera,c,s]))):'',
+    campos.length?h('div',{},h('h3',{},'Completa los nuevos'),h('p',{className:'tenue'},'Usan los nombres oficiales del ITS Japón. Mira sobre todo los que dicen «Revisa».'),tabla(['Cédula','Nombre','En el archivo','Carrera','Sede'],campos.map(({q,c,s,duda})=>[q.cedula,q.nombre,h('div',{},q.textoCarrera||'—',duda?h('div',{},etiqueta('Revisa')):''),c,s]))):'',
     total?boton('Cargar '+total+' en «'+plan+'»',async()=>{
       const falta=campos.find(k=>!k.c.value);if(falta){falta.c.focus();throw Error('Elige la carrera de '+falta.q.nombre+'.')}
       const ids=pone.map(q=>base.get(q.cedula).id);
-      if(campos.length){const per=l.periodos.at(-1)||'Sin período',ls=structuredClone(l);if(!ls.sedes.includes('Sin sede')&&campos.some(k=>k.s.value==='Sin sede'))ls.sedes.push('Sin sede');if(!ls.periodos.includes(per))ls.periodos.push(per);if(!ls.modalidades.includes('Sin definir'))ls.modalidades.push('Sin definir');
+      if(campos.length){const per=l.periodos.at(-1)||'Sin período',ls=structuredClone(l);for(const k of campos)if(!ls.carreras.includes(k.c.value))ls.carreras.push(k.c.value);if(!ls.sedes.includes('Sin sede')&&campos.some(k=>k.s.value==='Sin sede'))ls.sedes.push('Sin sede');if(!ls.periodos.includes(per))ls.periodos.push(per);if(!ls.modalidades.includes('Sin definir'))ls.modalidades.push('Sin definir');
         const xs=campos.map(({q,c,s})=>({cedula:q.cedula,nombre:q.nombre,carrera:c.value,periodo:per,sede:s.value,modalidad:'Sin definir',correo:q.correo,celular:q.celular}));await importar(xs,ls);for(const y of xs)ids.push(await idExpediente(y.cedula,y.carrera,y.periodo))}
       await alPlan(ids);
     },'principal'):h('p',{},'No hay nadie nuevo que agregar.'));
@@ -186,15 +186,24 @@ function historial(){
   mas.hidden=true;vista.replaceChildren(h('h2',{},'Historial'),h('div',{className:'linea'},campo('Buscar por cédula',t),boton('Consultar',()=>ver(false),'principal')),sal,mas);return ver(false);
 }
 // Compara las carreras de la base con la oferta publicada por el instituto.
+const porNormalizar=()=>copia.lista.filter(r=>{const c=cotejar(r.carrera);return c.seguro&&c.oficial!==r.carrera});
+async function renombrar(mapa){const x=await renombrarCarreras(mapa,copia.lista,l,(i,t)=>decir('Actualizando '+i+' de '+t+'…'));l=x.listas;filtroControl.carrera='';await copia.actualizar();return x.cambiados}
+// Aviso de un clic: solo cambia la escritura de nombres que se reconocen sin duda.
+function avisoCarreras(volver){
+  const r=porNormalizar();if(!r.length)return '';
+  return h('div',{className:'aviso-lista'},h('strong',{},r.length+' estudiantes tienen la carrera escrita de otra forma'),h('p',{},'Por ejemplo, «'+r[0].carrera+'» pasará a «'+cotejar(r[0].carrera).oficial+'».'),boton('Normalizar carreras',async()=>{
+    const m={};for(const n of new Set([...l.carreras,...copia.lista.map(x=>x.carrera)])){const c=cotejar(n);if(c.seguro&&c.oficial!==n)m[n]=c.oficial}
+    const k=await renombrar(m);await volver();decir(k+' estudiantes con el nombre oficial.','ok')},'principal'),boton('Ver detalle',cotejo));
+}
 async function cotejo(){
   await alDia();const n=new Map();for(const r of copia.lista)n.set(r.carrera,(n.get(r.carrera)||0)+1);for(const c of l.carreras)if(!n.has(c))n.set(c,0);
   const xs=[...n].map(([nombre,cuantos])=>({nombre,cuantos,...cotejar(nombre)})).sort((a,b)=>a.seguro-b.seguro||b.cuantos-a.cuantos);
-  for(const x of xs){x.s=selector([...new Set([...OFICIALES,...ANTERIORES])].sort((a,b)=>norm(a)<norm(b)?-1:1),x.seguro?x.oficial:'','Dejar como está');x.s.ariaLabel='Nombre oficial de '+x.nombre;x.s.onchange=()=>contar()}
+  for(const x of xs){x.s=selector(opcionesCarrera([]),x.seguro?x.oficial:'','Dejar como está');x.s.ariaLabel='Nombre oficial de '+x.nombre;x.s.onchange=()=>contar()}
   const mapa=()=>Object.fromEntries(xs.filter(x=>x.s.value&&x.s.value!==x.nombre).map(x=>[x.nombre,x.s.value])),b=boton('',async()=>{
     const m=mapa(),k=xs.filter(x=>m[x.nombre]).reduce((a,x)=>a+x.cuantos,0);if(!confirm('Se cambiará el nombre de '+Object.keys(m).length+' carreras en '+k+' estudiantes. ¿Continuar?'))return;
-    const x=await renombrarCarreras(m,copia.lista,l,(i,t)=>decir('Actualizando '+i+' de '+t+'…'));l=x.listas;await copia.actualizar();await cotejo();decir('Listo: '+x.cambiados+' estudiantes con el nombre oficial.','ok')},'principal');
+    const n=await renombrar(m);await cotejo();decir('Listo: '+n+' estudiantes con el nombre oficial.','ok')},'principal');
   const contar=()=>{const m=mapa(),k=xs.filter(x=>m[x.nombre]).reduce((a,x)=>a+x.cuantos,0),c=Object.keys(m).length;b.textContent='Aplicar nombres oficiales ('+c+(c===1?' carrera, ':' carreras, ')+k+' estudiantes)';b.hidden=!c};
-  const estado=x=>x.seguro?(x.nombre===x.oficial?etiqueta('Correcto'):etiqueta('Mismo nombre, otra escritura')):h('div',{},etiqueta('Por confirmar'),h('small',{},x.oficial?'¿Es '+x.oficial+'?':'No está en la oferta actual'));
+  const estado=x=>x.seguro?(x.nombre===x.oficial?etiqueta(x.anterior?'Malla anterior':'Correcto'):etiqueta('Mismo nombre, otra escritura')):h('div',{},etiqueta('Por confirmar'),h('small',{},x.oficial?'¿Es '+x.oficial+'?':'No está en la oferta actual'));
   vista.replaceChildren(boton('← Volver',configuracion),h('h2',{},'Carreras y nombres oficiales'),h('p',{className:'tenue'},'Comparadas con la oferta académica de itsjapon.edu.ec. Las que dicen «Por confirmar» no se cambian hasta que elijas un nombre: podrían ser títulos de mallas anteriores.'),tabla(['En la base','Estudiantes','Resultado','Nombre oficial'],xs.map(x=>[x.nombre,x.cuantos,estado(x),x.s])),b);contar();
 }
 function configuracion(){

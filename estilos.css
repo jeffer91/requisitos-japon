@@ -61,3 +61,4 @@ dialog{border:0;border-radius:14px;padding:20px;max-width:min(460px,92vw)}dialog
 @media(max-width:720px){.hacer button{white-space:nowrap;padding:6px 8px;font-size:.88rem}}
 .valida .devuelto.nota{color:#254a7c}
 .estado.correcto{background:#d9f2e0;color:#0c5427}.estado.por-confirmar{background:#fff0cc;color:#6b4700}
+.estado.correcto{background:#d9f2e0;color:#0c5427}td select{width:100%;max-width:270px;min-width:130px;text-overflow:ellipsis}.estado.revisa{background:#fff0cc;color:#6b4700}
