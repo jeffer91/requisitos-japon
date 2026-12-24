@@ -1,6 +1,6 @@
 import {db,doc,collection,query,where,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,runTransaction,arrayUnion,serverTimestamp,setDoc} from './firebase.js';
 import {requisito,estadoDe,faltantesParaCarpeta} from './catalogo.js';
-import {norm,cedula as aCedula} from './texto.js';
+import {norm,limpio,idExpediente,cedula as aCedula} from './texto.js';
 export const POR_PAGINA=25;
 const fila=d=>({id:d.id,...d.data()});
 export async function listas(){const s=await getDocFromServer(doc(db,'requisitos_config','listas'));return {carreras:[],periodos:[],sedes:[],modalidades:[],...(s.exists()?s.data():{})}}
@@ -37,4 +37,9 @@ export async function cambiarEstado(cuenta,id,codigo,rol,nuevo,texto){
 }
 // Índice público: con la cédula exacta se llega al expediente. No se puede listar.
 export const indexar=(b,cedula,id)=>b.set(doc(db,'requisitos_cedulas',cedula),{ids:arrayUnion(id)},{merge:true});
-export async function porCedula(cedula){const s=await getDocFromServer(doc(db,'requisitos_cedulas',cedula));return s.exists()?(await Promise.all(s.data().ids.map(expediente))).filter(Boolean):[]}
+export async function porCedula(cedula){
+  const s=await getDocFromServer(doc(db,'requisitos_cedulas',cedula));let ids=s.exists()?s.data().ids:[];
+  // Sin índice todavía: se deduce el expediente desde la lista de EstuTit, de donde se importó.
+  if(!ids.length){const p=await getDocFromServer(doc(db,'estutit_encuesta_perfiles',cedula));if(p.exists()&&limpio(p.data().carrera))ids=[await idExpediente(cedula,p.data().carrera,limpio(p.data().periodo)||'Sin período')]}
+  return (await Promise.all(ids.map(expediente))).filter(Boolean);
+}
