@@ -25,7 +25,7 @@ export async function derivar(usuario,codigo){
   const e=new TextEncoder(),clave=await crypto.subtle.importKey('raw',e.encode(String(codigo).toUpperCase().replace(/[^A-Z0-9]/g,'')),'PBKDF2',false,['deriveBits']);
   const h=hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:150000,salt:e.encode('requisitos-japon|'+usuarioLimpio(usuario))},clave,512));
   const correo=h.slice(0,40)+'@japon-49890.firebaseapp.com';
-  return {correo,contrasena:h.slice(40,88),id:await sha256(correo)};
+  return {correo,contrasena:h.slice(40,88),llave:h.slice(88,120),id:await sha256(correo)};
 }
 const ALIAS={cedula:['cedula','identificacion','numero de cedula','ci','documento'],nombre:['nombre','nombre completo','estudiante','apellidos y nombres','nombres y apellidos'],nombres:['nombres'],apellidos:['apellidos'],carrera:['carrera'],periodo:['periodo','periodo academico'],sede:['sede','campus'],modalidad:['modalidad','modalidad de estudios'],correo:['correo','email','correo electronico','correo institucional','correo personal'],celular:['celular','telefono','whatsapp']};
 // Recibe la matriz de una hoja. Devuelve filas listas y errores por fila; nunca lanza por una fila mala.

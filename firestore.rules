@@ -217,26 +217,20 @@ allow update, delete: if false;
     function rqTexto(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
 
     function rqCuentaValida(d) {
-      return d.keys().hasOnly(['usuario','nombre','rol','area','carreras','cedula','expediente','carrera','activo','creado','actualizado','por'])
+      return d.keys().hasOnly(['usuario','nombre','rol','area','carreras','activo','creado','actualizado','por'])
         && rqTexto(d.usuario,3,40) && rqTexto(d.nombre,1,120) && d.activo is bool
         && (d.rol == 'admin'
           || (d.rol == 'area' && d.area in rqAreas().values())
-          || (d.rol == 'coordinador' && d.carreras is list && d.carreras.size() > 0)
-          || (d.rol == 'estudiante' && d.usuario == d.cedula && rqTexto(d.expediente,21,21) && rqTexto(d.carrera,1,160)));
+          || (d.rol == 'coordinador' && d.carreras is list && d.carreras.size() > 0));
     }
     match /requisitos_cuentas/{id} {
       // El id solo se obtiene conociendo usuario y código; no se puede listar.
       allow get: if true;
-      allow list: if rqAdmin() || (resource.data.rol == 'estudiante' && rqCoord(resource.data.carrera));
+      allow list: if rqAdmin();
       allow create: if rqCuentaValida(request.resource.data) && id.matches('^[0-9a-f]{64}$')
-        && ((rqPrincipal(id) && request.auth != null && rqId() == id && request.resource.data.rol == 'admin')
-          || rqAdmin()
-          || (request.resource.data.rol == 'estudiante' && rqCoord(request.resource.data.carrera)
-            && getAfter(/databases/$(database)/documents/requisitos_expedientes/$(request.resource.data.expediente)).data.carrera == request.resource.data.carrera
-            && getAfter(/databases/$(database)/documents/requisitos_expedientes/$(request.resource.data.expediente)).data.cedula == request.resource.data.cedula));
+        && ((rqPrincipal(id) && request.auth != null && rqId() == id && request.resource.data.rol == 'admin') || rqAdmin());
       allow update: if !rqPrincipal(id) && request.resource.data.activo == false
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activo','actualizado'])
-        && (rqAdmin() || (resource.data.rol == 'estudiante' && rqCoord(resource.data.carrera)));
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activo','actualizado']) && rqAdmin();
       allow delete: if false;
     }
 
@@ -292,28 +286,18 @@ allow update, delete: if false;
           : u.rol == 'secretaria' && rqCambioSecretaria(yo, a[u.codigo], n[u.codigo], u.codigo))
         && rqAuditado(id, u, a[u.codigo][u.rol], n[u.codigo][u.rol]);
     }
-    function rqMio(id) {
-      let yo = rqCuenta();
-      return yo.activo == true && yo.rol == 'estudiante' && yo.expediente == id;
-    }
-    function rqInscripcion(id) {
-      let d = request.resource.data;
-      return rqMio(id) && resource.data.habilitado == true
-        && !('modalidadTitulacion' in resource.data) && !('inscripcion' in resource.data)
-        && d.modalidadTitulacion in ['Proyecto Experimental','Artículo Científico','Examen Complexivo']
-        && d.inscripcion.keys().hasOnly(['estado','aceptaCondiciones','versionCondiciones','fecha'])
-        && d.inscripcion.estado == 'Confirmada' && d.inscripcion.aceptaCondiciones == true
-        && d.inscripcion.versionCondiciones == '1.0' && d.inscripcion.fecha == request.time;
-    }
     function rqEdicionAdmin() {
       let d = request.resource.data;
       return rqAdmin() && rqDatos(d) && d.habilitado is bool
         && (d.get('modalidadTitulacion','') == resource.data.get('modalidadTitulacion','')
-          || (!('modalidadTitulacion' in d) && !('inscripcion' in d)));
+          || (!('modalidadTitulacion' in d) && !('inscripcion' in d))
+          || (d.modalidadTitulacion in ['Proyecto Experimental','Artículo Científico','Examen Complexivo']
+            && d.inscripcion.keys().hasOnly(['estado','fecha','por']) && d.inscripcion.fecha == request.time));
     }
     function rqToca(campos) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(campos); }
     match /requisitos_expedientes/{id} {
-      allow get: if rqPersonal() || rqMio(id);
+      // Consulta del estudiante: se llega con la cédula exacta. No se puede listar.
+      allow get: if true;
       allow list: if rqPersonal();
       allow create: if id.matches('^[0-9]{10}-[0-9a-f]{10}$') && id.split('-')[0] == request.resource.data.cedula
         && request.resource.data.keys().hasOnly(['cedula','nombre','busca','carrera','periodo','sede','modalidad','requisitos','habilitado','origen','creado','actualizado','por'])
@@ -324,13 +308,20 @@ allow update, delete: if false;
       allow update: if rqToca(['requisitos','ultimo','actualizado']) && 'ultimo' in request.resource.data
         && request.resource.data.diff(resource.data).affectedKeys().hasAny(['requisitos','ultimo'])
         && rqCambioEstado(id, rqCuenta(), request.resource.data.ultimo);
-      allow update: if rqToca(['modalidadTitulacion','inscripcion']) && 'modalidadTitulacion' in request.resource.data && rqInscripcion(id);
       allow update: if rqToca(['nombre','busca','sede','modalidad','habilitado','modalidadTitulacion','inscripcion','ultimo','actualizado']) && rqEdicionAdmin();
       allow update: if rqToca(['nombre','busca','actualizado']) && rqDatos(request.resource.data) && rqCoord(resource.data.carrera);
       allow delete: if false;
     }
     function rqFirma(yo, d) {
       return yo.activo == true && yo.rol in ['admin','area'] && d.usuario == yo.usuario && d.nombre == yo.nombre;
+    }
+    match /requisitos_cedulas/{cedula} {
+      allow get: if cedula.matches('^[0-9]{10}$');
+      allow create, update: if cedula.matches('^[0-9]{10}$') && request.resource.data.keys().hasOnly(['ids'])
+        && request.resource.data.ids is list && request.resource.data.ids.size() <= 10
+        && (resource == null || request.resource.data.ids.hasAll(resource.data.ids))
+        && (rqAdmin() || rqRol('coordinador'));
+      allow list, delete: if false;
     }
     match /requisitos_historial/{id} {
       allow read: if rqAdmin() || rqArea('secretaria');
@@ -342,8 +333,7 @@ allow update, delete: if false;
     }
     // Motivos aparte del expediente: un área no lee los de otra (por ejemplo, los médicos).
     match /requisitos_notas/{id} {
-      allow get: if rqAdmin() || rqArea('secretaria') || rqArea(rqAreas()[id.split('_')[1]])
-        || rqMio(id.split('_')[0]);
+      allow get: if rqAdmin() || rqArea('secretaria') || rqArea(rqAreas()[id.split('_')[1]]);
       allow create, update: if request.resource.data.keys().hasOnly(['texto','usuario','fecha'])
         && rqTexto(request.resource.data.texto,0,500) && request.resource.data.fecha == request.time
         && request.resource.data.usuario == rqCuenta().usuario
@@ -368,7 +358,7 @@ allow update, delete: if false;
     }
     match /requisitos_config/sincronia {
       allow get: if rqAdmin();
-      allow create, update: if rqAdmin() && request.resource.data.keys().hasOnly(['perfiles','fecha']);
+      allow create, update: if rqAdmin() && request.resource.data.keys().hasOnly(['perfiles','indice','fecha']);
     }
     // El QR lleva el id del curso (20 caracteres al azar). Se puede abrir con él, pero no listar.
     function rqCursoValido(d) {
@@ -388,9 +378,9 @@ allow update, delete: if false;
       allow delete: if false;
     }
     function rqRegistroValido(d, curso) {
-      return d.keys().hasOnly(['curso','cedula','nombre','correo','celular','carrera','periodo','sede','modalidad','alta','consentimiento','estado','fecha'])
+      return d.keys().hasOnly(['curso','cedula','nombre','correo','celular','carrera','periodo','sede','modalidad','consentimiento','estado','fecha'])
         && d.cedula.matches('^[0-9]{10}$') && rqTexto(d.nombre,3,120) && email(d.correo) && d.celular.matches('^[+]?[0-9]{9,15}$')
-        && d.alta.matches('^[0-9a-f]{64}$') && d.consentimiento == true && d.estado == 'Pendiente' && d.fecha == request.time
+        && d.consentimiento == true && d.estado == 'Pendiente' && d.fecha == request.time
         && curso.activo == true && request.time < curso.cierra
         && d.carrera == curso.carrera && d.periodo == curso.periodo && d.sede == curso.sede && d.modalidad == curso.modalidad;
     }

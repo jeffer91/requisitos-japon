@@ -1,6 +1,6 @@
-import {db,doc,collection,query,where,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,runTransaction,writeBatch,serverTimestamp,setDoc} from './firebase.js';
+import {db,doc,collection,query,where,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,runTransaction,arrayUnion,serverTimestamp,setDoc} from './firebase.js';
 import {requisito,estadoDe,faltantesParaCarpeta} from './catalogo.js';
-import {norm,cedula as aCedula,derivar,nuevoCodigo} from './texto.js';
+import {norm,cedula as aCedula} from './texto.js';
 export const POR_PAGINA=25;
 const fila=d=>({id:d.id,...d.data()});
 export async function listas(){const s=await getDocFromServer(doc(db,'requisitos_config','listas'));return {carreras:[],periodos:[],sedes:[],modalidades:[],...(s.exists()?s.data():{})}}
@@ -18,7 +18,7 @@ export const expediente=async id=>{const s=await getDocFromServer(doc(db,'requis
 export const nota=async(id,codigo,rol)=>{const s=await getDocFromServer(doc(db,'requisitos_notas',id+'_'+codigo+'_'+rol));return s.exists()?s.data().texto:''};
 export async function cambiarEstado(cuenta,id,codigo,rol,nuevo,texto){
   const c=requisito(codigo),ref=doc(db,'requisitos_expedientes',id),hist=doc(collection(db,'requisitos_historial'));texto=texto.trim();
-  if(nuevo==='Rechazado'&&!texto)throw Error('Escribe el motivo del rechazo: el estudiante lo verá.');
+  if(nuevo==='Rechazado'&&!texto)throw Error('Escribe el motivo del rechazo.');
   return runTransaction(db,async tx=>{
     const s=await tx.get(ref);if(!s.exists())throw Error('El expediente ya no existe.');
     const r=fila(s),anterior=estadoDe(r,codigo,rol),req=structuredClone(r.requisitos);
@@ -35,12 +35,6 @@ export async function cambiarEstado(cuenta,id,codigo,rol,nuevo,texto){
     return {...r,requisitos:req,revalidar};
   });
 }
-export const cuentaEstudiante=(exp,por)=>({usuario:exp.cedula,nombre:exp.nombre,rol:'estudiante',cedula:exp.cedula,expediente:exp.id,carrera:exp.carrera,activo:true,creado:serverTimestamp(),por});
-export async function cuentasDe(exp){const s=await getDocsFromServer(query(collection(db,'requisitos_cuentas'),where('rol','==','estudiante'),where('carrera','==',exp.carrera),where('expediente','==',exp.id)));return s.docs.map(fila).filter(c=>c.activo)}
-// Un código nuevo anula los anteriores del mismo expediente.
-export async function renovarCodigo(cuenta,exp){
-  const codigo=nuevoCodigo(),k=await derivar(exp.cedula,codigo),viejas=await cuentasDe(exp),b=writeBatch(db);
-  b.set(doc(db,'requisitos_cuentas',k.id),cuentaEstudiante(exp,cuenta.usuario));
-  viejas.forEach(v=>b.update(doc(db,'requisitos_cuentas',v.id),{activo:false,actualizado:serverTimestamp()}));
-  await b.commit();return codigo;
-}
+// Índice público: con la cédula exacta se llega al expediente. No se puede listar.
+export const indexar=(b,cedula,id)=>b.set(doc(db,'requisitos_cedulas',cedula),{ids:arrayUnion(id)},{merge:true});
+export async function porCedula(cedula){const s=await getDocFromServer(doc(db,'requisitos_cedulas',cedula));return s.exists()?(await Promise.all(s.data().ids.map(expediente))).filter(Boolean):[]}

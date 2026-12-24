@@ -5,7 +5,7 @@ import {h,boton,campo,decir,mensaje} from './ui.js';
 const leer=async id=>{const s=await getDocFromServer(doc(db,'requisitos_cuentas',id));return s.exists()?{id,...s.data()}:null};
 async function entrar(usuario,codigo){
   if(!usuario.trim()||!codigo.trim())throw Error('Escribe tu usuario y tu código.');
-  const k=await derivar(usuario,codigo),incorrecto=()=>Error('Usuario o código incorrecto. Si te registraste con un QR, tu coordinador aún debe aprobarte.');let cuenta=await leer(k.id);
+  const k=await derivar(usuario,codigo),incorrecto=()=>Error('Usuario o código incorrecto.');let cuenta=await leer(k.id);
   if(!cuenta&&usuarioLimpio(usuario)!=='administrador')throw incorrecto();
   if(cuenta&&cuenta.activo!==true)throw Error('Este código ya no está activo. Pide uno nuevo.');
   try{await signInWithEmailAndPassword(auth,k.correo,k.contrasena)}
@@ -20,11 +20,12 @@ async function entrar(usuario,codigo){
     catch(e){await deleteUser(auth.currentUser).catch(()=>signOut(auth));throw e.code==='permission-denied'?incorrecto():e}
     cuenta.id=k.id;
   }
+  try{sessionStorage.setItem('rq-copia',k.llave)}catch{}
   return cuenta;
 }
 // Muestra el acceso y llama a alEntrar(cuenta) solo si aceptar(cuenta) es verdadero.
 export async function acceso({nodo,titulo,ayuda,usuario='Usuario',aceptar,alEntrar}){
-  const salir=async()=>{await signOut(auth);location.reload()};
+  const salir=async()=>{try{sessionStorage.removeItem('rq-copia')}catch{}await signOut(auth);location.reload()};
   const abrir=async c=>{if(!aceptar(c)){await signOut(auth);throw Error('Tu cuenta no corresponde a este portal.')}nodo.replaceChildren();nodo.hidden=true;await alEntrar(c,salir)};
   const formulario=()=>{
     nodo.hidden=false;

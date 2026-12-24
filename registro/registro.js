@@ -1,6 +1,6 @@
 import {db,doc,getDocFromServer,setDoc,serverTimestamp} from '../core/firebase.js';
-import {cedula,cedulaValida,limpio,correoValido,celular,celularValido,nuevoCodigo,derivar} from '../core/texto.js';
-import {h,campo,boton,decir,mensaje} from '../core/ui.js';
+import {cedula,cedulaValida,limpio,correoValido,celular,celularValido} from '../core/texto.js';
+import {h,campo,decir,mensaje} from '../core/ui.js';
 const vista=document.getElementById('vista'),id=new URLSearchParams(location.search).get('c')||'';vista.hidden=false;
 const parar=t=>vista.replaceChildren(h('h2',{},'Registro no disponible'),h('p',{},t));
 async function iniciar(){
@@ -13,10 +13,9 @@ async function iniciar(){
   f.onsubmit=async ev=>{ev.preventDefault();b.disabled=true;decir('Enviando…');try{
     const ced=cedula(e.cedula.value),correo=e.correo.value.trim().toLowerCase(),cel=celular(e.celular.value),nombre=limpio(e.apellidos.value+' '+e.nombres.value).toUpperCase();
     if(!cedulaValida(ced))throw Error('La cédula no es válida. Revisa los 10 dígitos.');if(!correoValido(correo))throw Error('Revisa el correo.');if(!celularValido(cel))throw Error('Revisa el celular.');
-    const codigo=nuevoCodigo(),k=await derivar(ced,codigo);
-    try{await setDoc(doc(db,'requisitos_registros',id+'_'+ced),{curso:id,cedula:ced,nombre,correo,celular:cel,carrera:c.carrera,periodo:c.periodo,sede:c.sede,modalidad:c.modalidad,alta:k.id,consentimiento:true,estado:'Pendiente',fecha:serverTimestamp()})}
+    try{await setDoc(doc(db,'requisitos_registros',id+'_'+ced),{curso:id,cedula:ced,nombre,correo,celular:cel,carrera:c.carrera,periodo:c.periodo,sede:c.sede,modalidad:c.modalidad,consentimiento:true,estado:'Pendiente',fecha:serverTimestamp()})}
     catch(x){if(x.code==='permission-denied')throw Error('No se pudo registrar: esta cédula ya fue registrada en este curso, o el registro se cerró. Avisa a tu docente.');throw x}
-    decir();vista.replaceChildren(h('h2',{},'¡Listo! Guarda tu código'),h('p',{},'Usuario: ',h('strong',{},ced)),h('p',{className:'codigo'},codigo),h('p',{},h('strong',{},'Haz una captura de pantalla ahora.'),' No se vuelve a mostrar.'),h('p',{},'Servirá para entrar a tu portal cuando tu coordinador apruebe el registro.'),boton('Copiar código',async()=>{await navigator.clipboard.writeText('Portal de titulación\nUsuario: '+ced+'\nCódigo: '+codigo+'\n'+new URL('../estudiantes/',location.href));decir('Copiado.','ok')}),h('p',{},h('a',{href:'../estudiantes/'},'Ir a mi portal')));
+    decir();vista.replaceChildren(h('h2',{},'¡Listo! Tu registro fue enviado'),h('p',{},'Cuando tu coordinador lo apruebe, podrás consultar tus requisitos con tu cédula: ',h('strong',{},ced)),h('p',{},h('a',{href:'../estudiantes/'},'Ir a consultar mis requisitos')));
   }catch(x){decir(mensaje(x),'error')}finally{b.disabled=false}};
   vista.replaceChildren(f);
 }

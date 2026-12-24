@@ -22,9 +22,13 @@ export function requisitosIniciales(){return Object.fromEntries(requisitos.map(c
 export function estadoDe(r,codigo,rol){return r.requisitos?.[codigo]?.[rol]||'Sin verificar'}
 export function completo(r,c){return estadoDe(r,c.codigo,'secretaria')==='Aprobado'&&(!c.doble||estadoDe(r,c.codigo,'area')==='Aprobado')}
 // Situación de un requisito en una sola palabra, uniendo área y Secretaría.
-export const situaciones={completo:['✓','Completo'],secretaria:['½','Aprobó el área, falta Secretaría'],pendiente:['…','Pendiente'],rechazado:['✕','Rechazado'],sin:['–','Sin verificar']};
+export const situaciones={completo:['✓','Completo'],secretaria:['½','Pendiente de revisión por Secretaría'],pendiente:['…','Pendiente'],rechazado:['✕','Rechazado'],sin:['–','Sin verificar']};
 export function situacion(r,c){
   const s=estadoDe(r,c.codigo,'secretaria'),a=c.doble?estadoDe(r,c.codigo,'area'):s;
   return completo(r,c)?'completo':s==='Rechazado'||a==='Rechazado'?'rechazado':c.doble&&a==='Aprobado'?'secretaria':a==='Pendiente'?'pendiente':'sin';
 }
+// Aprobado por el área y aún sin decisión de Secretaría.
+export const porRevisar=(r,c)=>c.doble&&estadoDe(r,c.codigo,'area')==='Aprobado'&&['Sin verificar','Pendiente'].includes(estadoDe(r,c.codigo,'secretaria'));
+export const textoSecretaria=(r,c)=>porRevisar(r,c)?'Pendiente de revisión':estadoDe(r,c.codigo,'secretaria');
+export const condicionPorRevisar=codigo=>[['requisitos.'+codigo+'.area','==','Aprobado'],['requisitos.'+codigo+'.secretaria','in',['Sin verificar','Pendiente']]];
 export function faltantesParaCarpeta(r){return requisitos.filter(c=>c.codigo!=='C'&&!completo(r,c))}

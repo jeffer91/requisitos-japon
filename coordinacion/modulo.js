@@ -1,7 +1,7 @@
 // Cursos con QR y aprobación de registros. Lo usan Coordinación y Administración.
 import {db,doc,collection,query,where,getDocsFromServer,getDocFromServer,writeBatch,setDoc,updateDoc,deleteDoc,serverTimestamp,Timestamp} from '../core/firebase.js';
 import {requisitosIniciales} from '../core/catalogo.js';
-import {expediente,cuentasDe,cuentaEstudiante,listas} from '../core/datos.js';
+import {expediente,indexar,listas} from '../core/datos.js';
 import {idExpediente,norm} from '../core/texto.js';
 import {h,boton,campo,selector,tabla,etiqueta,fecha,decir} from '../core/ui.js';
 import qrcode from '../vendor/qrcode.mjs';
@@ -16,7 +16,6 @@ export async function comparar(r){
   const id=await idExpediente(r.cedula,r.carrera,r.periodo),e=await expediente(id);
   if(e){
     if(norm(e.nombre)!==norm(r.nombre))return {id,e,tipo:'Por revisar',motivo:'En la base consta como '+e.nombre};
-    if((await cuentasDe(e)).length)return {id,e,tipo:'Por revisar',motivo:'Ya tenía un código; al aprobar se reemplaza por el nuevo'};
     return {id,e,tipo:'Ya está',motivo:'Se completan sus datos de contacto'};
   }
   const otros=filas(await getDocsFromServer(query(collection(db,'requisitos_expedientes'),where('cedula','==',r.cedula))));
@@ -25,10 +24,10 @@ export async function comparar(r){
 }
 export async function aprobar(cuenta,r){
   const x=await comparar(r),b=writeBatch(db),ref=doc(db,'requisitos_expedientes',x.id),ahora=serverTimestamp();
-  if(x.e){if(norm(x.e.nombre)!==norm(r.nombre))b.update(ref,{nombre:r.nombre,busca:norm(r.nombre),actualizado:ahora});for(const c of await cuentasDe(x.e))b.update(doc(db,'requisitos_cuentas',c.id),{activo:false,actualizado:ahora})}
+  if(x.e){if(norm(x.e.nombre)!==norm(r.nombre))b.update(ref,{nombre:r.nombre,busca:norm(r.nombre),actualizado:ahora})}
   else b.set(ref,{cedula:r.cedula,nombre:r.nombre,busca:norm(r.nombre),carrera:r.carrera,periodo:r.periodo,sede:r.sede,modalidad:r.modalidad,requisitos:requisitosIniciales(),habilitado:false,origen:'qr',creado:ahora,actualizado:ahora,por:cuenta.usuario});
   b.set(doc(db,'requisitos_contactos',x.id),{correo:r.correo,celular:r.celular,actualizado:ahora,por:cuenta.usuario});
-  b.set(doc(db,'requisitos_cuentas',r.alta),cuentaEstudiante({id:x.id,cedula:r.cedula,nombre:r.nombre,carrera:r.carrera},cuenta.usuario));
+  indexar(b,r.cedula,x.id);
   b.update(doc(db,'requisitos_registros',r.id),{estado:'Aprobado',revisadoPor:cuenta.usuario,revisado:ahora});await b.commit();
 }
 export async function vistaCursos(nodo,cuenta){
@@ -49,8 +48,8 @@ export async function vistaCursos(nodo,cuenta){
     const rs=filas(await getDocsFromServer(query(collection(db,'requisitos_registros'),where('carrera','==',c.carrera),where('curso','==',c.id)))).sort((a,b)=>a.nombre<b.nombre?-1:1);
     const pend=rs.filter(r=>r.estado==='Pendiente');for(const r of pend)r.cmp=await comparar(r);
     const listos=pend.filter(r=>r.cmp.tipo!=='Por revisar');
-    cuerpo.replaceChildren(boton('← Volver a cursos',ver),h('h3',{},c.nombre+' · '+c.docente),h('p',{},rs.length+' registrados, '+pend.length+' por aprobar.'),listos.length?boton('Aprobar los '+listos.length+' sin observaciones',async()=>{if(!confirm('¿Aprobar '+listos.length+' registros? Compara antes con la lista del docente.'))return;let k=0;try{for(const r of listos){await aprobar(cuenta,r);decir('Aprobados '+ ++k+' de '+listos.length)}}finally{await registros(c)}decir(k+' aprobados. Sus códigos ya funcionan.','ok')},'principal'):null,
-      tabla(['Cédula','Nombre','Contacto','Resultado',''],rs.map(r=>[r.cedula,r.nombre,h('div',{},r.correo,h('small',{},r.celular)),r.cmp?h('div',{},etiqueta(r.cmp.tipo),h('small',{},r.cmp.motivo)):etiqueta(r.estado),r.estado==='Pendiente'?h('div',{},boton('Aprobar',async()=>{if(r.cmp.tipo==='Por revisar'&&!confirm(r.cmp.motivo+'. ¿Confirmaste la identidad de '+r.nombre+'?'))return;await aprobar(cuenta,r);await registros(c);decir('Aprobado. Su código ya funciona.','ok')}),boton('Rechazar',async()=>{if(!confirm('¿Eliminar este registro? La persona podrá registrarse otra vez mientras el QR siga abierto.'))return;await deleteDoc(doc(db,'requisitos_registros',r.id));await registros(c)},'peligro')):'']),'Nadie se ha registrado todavía.'));
+    cuerpo.replaceChildren(boton('← Volver a cursos',ver),h('h3',{},c.nombre+' · '+c.docente),h('p',{},rs.length+' registrados, '+pend.length+' por aprobar.'),listos.length?boton('Aprobar los '+listos.length+' sin observaciones',async()=>{if(!confirm('¿Aprobar '+listos.length+' registros? Compara antes con la lista del docente.'))return;let k=0;try{for(const r of listos){await aprobar(cuenta,r);decir('Aprobados '+ ++k+' de '+listos.length)}}finally{await registros(c)}decir(k+' aprobados. Ya pueden consultar con su cédula.','ok')},'principal'):null,
+      tabla(['Cédula','Nombre','Contacto','Resultado',''],rs.map(r=>[r.cedula,r.nombre,h('div',{},r.correo,h('small',{},r.celular)),r.cmp?h('div',{},etiqueta(r.cmp.tipo),h('small',{},r.cmp.motivo)):etiqueta(r.estado),r.estado==='Pendiente'?h('div',{},boton('Aprobar',async()=>{if(r.cmp.tipo==='Por revisar'&&!confirm(r.cmp.motivo+'. ¿Confirmaste la identidad de '+r.nombre+'?'))return;await aprobar(cuenta,r);await registros(c);decir('Aprobado. Ya puede consultar con su cédula.','ok')}),boton('Rechazar',async()=>{if(!confirm('¿Eliminar este registro? La persona podrá registrarse otra vez mientras el QR siga abierto.'))return;await deleteDoc(doc(db,'requisitos_registros',r.id));await registros(c)},'peligro')):'']),'Nadie se ha registrado todavía.'));
   }
   nodo.replaceChildren(h('h2',{},'Registro por QR'),campo('Carrera',filtro),crear,cuerpo);await ver();
 }
