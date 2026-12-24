@@ -1,6 +1,6 @@
 :root{--m:#482778;--t:#252039;--g:#625a70;--b:#d5cde1}*{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;background:#f5f3f9;color:var(--t);font:16px/1.45 system-ui,sans-serif;padding-bottom:80px}
-header{background:var(--m);color:#fff;padding:20px 24px}header h1{margin:0;font-size:1.5rem}header p{margin:4px 0 0}
+header{background:var(--m);color:#fff;height:48px;padding:0 16px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:4}header h1{margin:0;font-size:1rem;font-weight:650;white-space:nowrap}header p{margin:0;font-size:.85rem;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 main{max-width:1040px;margin:auto;padding:16px}section{background:#fff;border-radius:12px;padding:16px;margin:12px 0}h2{margin:0 0 12px;font-size:1.3rem}h3{margin:16px 0 6px;font-size:1.05rem}
 button,input,select,textarea{font:inherit;color:inherit;padding:10px 12px;border:1px solid var(--b);border-radius:8px;background:#fff;max-width:100%;min-height:44px}
 button{cursor:pointer;margin:4px 4px 4px 0}button:hover{background:#f1ecf8}button:disabled{opacity:.5;cursor:default}button.principal{background:var(--m);color:#fff;border-color:var(--m)}button.principal:hover{background:#38195f}button.enlace{border:0;background:none;color:var(--m);text-decoration:underline;padding:4px}button.peligro{color:#a01c1c}
@@ -14,5 +14,16 @@ nav{display:flex;flex-wrap:wrap;gap:4px}nav button{margin:0}nav button[aria-curr
 #aviso{position:fixed;left:16px;right:16px;bottom:16px;max-width:640px;margin:auto;padding:12px 16px;border-radius:10px;background:var(--t);color:#fff;white-space:pre-wrap;z-index:5}#aviso.error{background:#8a1515}#aviso.ok{background:#0c5427}
 dialog{border:0;border-radius:14px;padding:20px;max-width:min(460px,92vw)}dialog::backdrop{background:#0007}.codigo{font:700 1.9rem ui-monospace,monospace;letter-spacing:.06em;text-align:center;background:#f1ecf8;border-radius:10px;padding:14px}
 .qr svg{width:min(320px,100%);height:auto;display:block;margin:auto}progress{width:100%}
+.icono{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.alternar{display:none}
+.con-menu main{max-width:none;margin:0;padding:0;display:grid;grid-template-columns:236px minmax(0,1fr);align-items:start}
+.con-menu nav{position:sticky;top:48px;height:calc(100vh - 48px);height:calc(100dvh - 48px);overflow-y:auto;background:#fff;border-right:1px solid #e5dfee;padding:14px 10px;display:flex;flex-direction:column;flex-wrap:nowrap;gap:16px}
+.con-menu nav p{margin:0 0 4px;padding:0 12px;font-size:.78rem;font-weight:600;color:var(--g)}
+.con-menu nav button{display:flex;align-items:center;gap:12px;width:100%;border:0;background:none;text-align:left;padding:8px 12px;min-height:42px;margin:0 0 2px}
+.con-menu nav button:hover{background:#f5f1fa}.con-menu nav button[aria-current=page]{background:#ece4f7;color:var(--m);font-weight:650}
+.con-menu nav .pie{margin-top:auto;border-top:1px solid #e5dfee;padding-top:12px}.con-menu #vista{margin:20px;padding:20px;max-width:1120px}
+@media(max-width:860px){.con-menu main{display:block}.con-menu .alternar{display:grid;place-items:center;background:none;border:0;color:#fff;padding:0;margin:0 0 0 -10px;width:44px;height:44px}.con-menu .alternar:hover{background:#ffffff22}
+.con-menu nav{position:fixed;left:0;bottom:0;width:min(280px,84vw);height:auto;z-index:3;transform:translateX(-100%);visibility:hidden;transition:transform .2s,visibility .2s}.menu-abierto nav{transform:none;visibility:visible}
+.menu-abierto .velo{position:fixed;inset:48px 0 0;background:#0006;z-index:2}.con-menu #vista{margin:12px;padding:16px}}
+@media(prefers-reduced-motion:reduce){.con-menu nav{transition:none}}
 @media print{body *{visibility:hidden}dialog,dialog *{visibility:visible}dialog{position:absolute;inset:0;margin:auto}dialog button{display:none}}
 @media(max-width:640px){.tabla thead{display:none}.tabla tr{display:block;border-bottom:1px solid var(--b);padding:10px 0}.tabla td{display:block;border:0;padding:3px 0}.tabla td[data-t]:not([data-t=""])::before{content:attr(data-t)": ";font-weight:600}.tabla td:empty{display:none}}

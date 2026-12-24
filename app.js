@@ -4,6 +4,7 @@ import {requisitos,estados,estadoDe,completo,areas,modalidades,requisitosInicial
 import {expedientes,expediente,listas,guardarListas,cambiarEstado,renovarCodigo,nota,cuentaEstudiante} from './core/datos.js';
 import {norm,limpio,leerFilas,idExpediente,nuevoCodigo,derivar,usuarioLimpio} from './core/texto.js';
 import {h,boton,campo,selector,tabla,etiqueta,fecha,decir,mostrarCodigo} from './core/ui.js';
+import {menu} from './core/menu.js';
 import {vistaCursos} from './coordinacion/modulo.js';
 const nav=document.getElementById('nav'),vista=document.getElementById('vista');let cuenta,l;
 const filas=s=>s.docs.map(d=>({id:d.id,...d.data()})),exps=()=>collection(db,'requisitos_expedientes');
@@ -108,6 +109,13 @@ function configuracion(){
   const c={};for(const [k,n] of [['carreras','Carreras'],['periodos','Períodos'],['sedes','Sedes'],['modalidades','Modalidades de estudios']])c[k]=[n,h('textarea',{rows:5,value:l[k].join('\n')})];
   vista.replaceChildren(h('h2',{},'Configuración'),h('p',{className:'tenue'},'Un valor por línea. El Excel las completa solo. Cambiar un nombre aquí no modifica a los estudiantes ya cargados.'),...Object.values(c).map(([n,t])=>campo(n,t)),boton('Guardar listas',async()=>{const x={};for(const k in c){const v=c[k][1].value.split('\n').map(limpio).filter(Boolean);x[k]=v.filter((a,i)=>v.findIndex(b=>norm(a)===norm(b))===i)}await guardarListas(x);l=x;configuracion();decir('Listas guardadas.','ok')},'principal'),h('h3',{},'Requisitos'),tabla(['N.º','Requisito','Etapa','Valida'],requisitos.map(q=>[q.orden,q.nombre,q.etapa,q.doble?areas[q.area]+' y Secretaría':'Secretaría'])));
 }
-const TABS={Portales:portales,Estudiantes:estudiantes,'Cargar Excel':carga,'Registro por QR':()=>vistaCursos(vista,cuenta),Inscripciones:inscripciones,Usuarios:usuarios,Estadísticas:estadisticas,Historial:historial,Configuración:configuracion};
-async function ir(t){for(const b of nav.children)b.setAttribute('aria-current',b.textContent===t?'page':'false');vista.replaceChildren(h('p',{className:'tenue'},'Cargando…'));await TABS[t]()}
-acceso({nodo:document.getElementById('login'),titulo:'Acceso de administración',aceptar:c=>c.rol==='admin',async alEntrar(c,salir){cuenta=c;l=await listas();nav.hidden=vista.hidden=false;nav.replaceChildren(...Object.keys(TABS).map(t=>boton(t,()=>ir(t))),boton('Salir',salir));await ir(l.carreras.length?'Estudiantes':'Cargar Excel')}});
+let ir;
+acceso({nodo:document.getElementById('login'),titulo:'Acceso de administración',aceptar:c=>c.rol==='admin',async alEntrar(c,salir){
+  cuenta=c;l=await listas();vista.hidden=false;
+  ir=menu({nav,cuenta,salir,cargando:()=>vista.replaceChildren(h('p',{className:'tenue'},'Cargando…')),grupos:[
+    ['Estudiantes',[['Estudiantes','estudiantes',estudiantes],['Cargar Excel','excel',carga],['Registro por QR','qr',()=>vistaCursos(vista,cuenta)],['Inscripciones','inscripciones',inscripciones]]],
+    ['Seguimiento',[['Estadísticas','estadisticas',estadisticas],['Historial','historial',historial]]],
+    ['Administración',[['Usuarios','usuarios',usuarios],['Portales','portales',portales],['Configuración','configuracion',configuracion]]]
+  ]});
+  await ir(l.carreras.length?'Estudiantes':'Cargar Excel');
+}});

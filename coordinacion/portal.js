@@ -1,4 +1,5 @@
 import {acceso} from '../core/cuentas.js';
+import {menu} from '../core/menu.js';
 import {vistaCursos} from './modulo.js';
 import {expedientes,renovarCodigo} from '../core/datos.js';
 import {requisitos,completo} from '../core/catalogo.js';
@@ -10,5 +11,6 @@ function vistaEstudiantes(cuenta){
   vista.replaceChildren(h('h2',{},'Estudiantes'),h('div',{className:'linea'},campo('Buscar',t),campo('Carrera',carrera),boton('Buscar',pintar,'principal')),sal);
 }
 acceso({nodo:document.getElementById('login'),titulo:'Acceso de coordinación',aceptar:c=>c.rol==='coordinador',async alEntrar(c,salir){
-  nav.hidden=vista.hidden=false;nav.replaceChildren(boton('Registro por QR',()=>vistaCursos(vista,c)),boton('Estudiantes',()=>vistaEstudiantes(c)),boton('Salir',salir));await vistaCursos(vista,c);
+  vista.hidden=false;
+  await menu({nav,cuenta:c,salir,grupos:[['Coordinación',[['Registro por QR','qr',()=>vistaCursos(vista,c)],['Estudiantes','estudiantes',()=>vistaEstudiantes(c)]]]]})('Registro por QR');
 }});
