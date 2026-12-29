@@ -91,7 +91,7 @@ async function vistaPlanes(){
   const crear=h('details',{open:!pl.length},h('summary',{},'Crear un plan'),h('datalist',{id:'tipos'},['Plan de contingencia','Titulación regular'].map(x=>h('option',{value:x}))),h('div',{className:'linea'},campo('Plan',tipo),campo('Período o llamado',per),boton('Crear plan',async()=>{
     const nombre=limpio(tipo.value+' '+per.value);if(!limpio(tipo.value))throw Error('Escribe el nombre del plan.');if(pl.some(p=>norm(p.nombre)===norm(nombre)))throw Error('Ese plan ya existe.');
     const n=[...pl,{nombre,activo:true}];await guardarPlanes(n);pl=n;plan=nombre;await vistaPlanes();decir('Plan creado. Ahora carga su lista.','ok')},'principal')));
-  vista.replaceChildren(h('h2',{},'Planes de titulación'),avisoCarreras(vistaPlanes),h('h3',{},'1. Elige el plan'),h('div',{className:'planes'},pl.map(tarjeta)),crear,
+  vista.replaceChildren(h('h2',{},'Planes de titulación'),boton('Importar matriz de cursos',matrizTitulacion,'principal'),avisoCarreras(vistaPlanes),h('h3',{},'1. Elige el plan'),h('div',{className:'planes'},pl.map(tarjeta)),crear,
     ...(plan?[h('h3',{},'2. Carga la lista de «'+plan+'»'),h('p',{className:'tenue'},'Excel con la cédula. Si trae más columnas no importa: solo se toma la lista, no los estados ni los pagos.'),h('div',{className:'linea'},campo('Archivo',f),boton('Revisar',async()=>revisar(await leerArchivo(f.files[0]),sal),'principal'),cuantos(plan)?boton('Ver la lista',()=>{Object.assign(filtroControl,{lista:plan,texto:'',carrera:'',ver:'todos'});return ir('Estudiantes')}):''),sal,agregarDeBase()]:pl.length?[h('p',{className:'tenue'},'Toca un plan para cargar o ver su lista.')]:[]));
 }
 function agregarDeBase(){const ca=selector(l.carreras,'','Todas las carreras');return h('details',{},h('summary',{},'O agregar estudiantes que ya están en la base'),h('div',{className:'linea'},campo('Carrera',ca),boton('Agregar',async()=>{const r=filtrar({carrera:ca.value}).filter(x=>x.proceso!==plan);if(!r.length)throw Error('Todos ya están en este plan.');if(!confirm('¿Agregar '+r.length+' estudiantes a «'+plan+'»?'))return;await alPlan(r.map(x=>x.id))})))}
@@ -122,6 +122,71 @@ async function validarPorArea(){
   await alDia();const a=selector(Object.entries(areas),areaElegida),cuerpo=h('div'),ver=()=>{areaElegida=a.value;validar(cuerpo,{cuenta,area:a.value,planes:activos(),excel:true})};a.onchange=ver;
   vista.replaceChildren(h('div',{className:'linea'},campo('Validar como',a)),cuerpo);
   if(!activos().length){cuerpo.replaceChildren(h('p',{},'Primero crea un plan y carga su lista en «Planes».'));return}ver();
+}
+
+
+function modalidadCurso(t){
+  const n=norm(t);
+  if(/\bexamen complexivo\b/.test(n))return 'Examen Complexivo';
+  if(/\bproyecto experimental\b/.test(n))return 'Proyecto Experimental';
+  if(/\barticulo cientifico\b/.test(n))return 'Artículo Científico';
+  if(/\bensayo\b/.test(n))return 'Ensayo';
+  if(/\b(proyecto|trabajo) de integracion curricular\b/.test(n))return 'Integración Curricular';
+  return '';
+}
+async function matrizTitulacion(){
+  await alDia();
+  const f=h('input',{type:'file',accept:'.xlsx,.xls,.csv'}), destino=selector(pl.map(p=>p.nombre),'','Elige el plan'), per=h('input',{placeholder:'Período académico de nuevos expedientes'}), sal=h('div');
+  vista.replaceChildren(boton('← Planes',vistaPlanes),h('h2',{},'Matriz de cursos de titulación'),h('p',{},'Crea primero el plan de titulación en Planes. Solo se procesan cursos de titulación de la columna B. El período académico de expedientes existentes no cambia.'),campo('Plan / período de titulación',destino),campo('Período académico (solo nuevos)',per),campo('Excel',f),boton('Analizar matriz',async()=>{
+    if(!destino.value)throw Error('Selecciona el plan de titulación.');
+    const planDestino=destino.value, periodoNuevo=limpio(per.value), m=await leerArchivo(f.files[0]);
+    const ix=m.findIndex(r=>norm(r[1])==='curso'&&r.some(c=>norm(c)==='identificacion'));
+    if(ix<0)throw Error('No se reconoce la matriz: CURSO debe estar en B e IDENTIFICACION en el encabezado.');
+    const cols=m[ix].map(x=>norm(x).replace(/[:.]/g,''));
+    const col=(...names)=>cols.findIndex(x=>names.includes(x));
+    const c={id:col('identificacion'),nombre:col('apellidos y nombres'),carrera:col('carrera'),sede:col('sede'),estado:col('estado de matricula'),ret:col('retirado'),par:col('paralelo'),correo:col('email institucional','correo institucional'),tel:col('telf movil','telefono movil')};
+    if(Object.values(c).some(i=>i<0))throw Error('Faltan encabezados de la matriz original.');
+    const grupos=new Map(), avisos=[];let omitidos=0, contingencia=0, seleccionados=0;
+    for(const [i,row] of m.slice(ix+1).entries()){
+      if(!row.some(x=>limpio(x)))continue;
+      const curso=limpio(row[1]), mod=modalidadCurso(curso);
+      if(!mod){if(/plan de conti[n]?gencia/.test(norm(curso)))contingencia++;else omitidos++;continue}
+      seleccionados++;
+      const val=k=>limpio(row[c[k]]), id=val('id').replace(/[\s.-]/g,'').padStart(10,'0'), nombre=val('nombre'), carrera=carreraDe(l.carreras,val('carrera'));
+      if(!/^\d{10}$/.test(id)||!nombre||!carrera||!val('sede')){avisos.push('Fila '+(ix+i+2)+': datos incompletos');continue}
+      if(!['','no','false','0','n'].includes(norm(val('ret')))){avisos.push('Fila '+(ix+i+2)+': retirado o estado de retiro desconocido');continue}
+      const k=id+'|'+claveCarrera(carrera), x={cedula:id,nombre,carrera,sede:val('sede'),correo:val('correo'),celular:val('tel'),curso,mod,estado:val('estado'),paralelo:val('par')};
+      if(!grupos.has(k))grupos.set(k,[]);grupos.get(k).push(x);
+    }
+    const list=[];
+    for(const xs of grupos.values()){
+      const x=xs[0], firmas=new Set(xs.map(y=>JSON.stringify([y.curso,y.mod,y.estado,y.paralelo])));
+      if(firmas.size>1){avisos.push(x.nombre+': múltiples cursos o estados; revisar');continue}
+      const matches=copia.lista.filter(y=>y.cedula===x.cedula&&claveCarrera(y.carrera)===claveCarrera(x.carrera));
+      const enPlan=matches.filter(y=>y.proceso===planDestino);
+      const r=enPlan.length===1?enPlan[0]:matches.length===1?matches[0]:null;
+      if(matches.length&&!r||r?.proceso&&r.proceso!==planDestino||r?.modalidadTitulacion&&r.modalidadTitulacion!==x.mod){avisos.push(x.nombre+': expediente o modalidad en conflicto');continue}
+      if(!r&&!periodoNuevo){avisos.push(x.nombre+': falta período académico para expediente nuevo');continue}
+      if(!modalidades.includes(x.mod)){avisos.push(x.nombre+': modalidad nueva requiere revisión de catálogo y reglas');continue}
+      list.push({...x,r});
+    }
+    const detalle=h('div');
+    paginado(detalle,list,ys=>tabla(['Cédula','Estudiante','Carrera','Curso','Estado','Acción'],ys.map(x=>[x.cedula,x.nombre,x.carrera,x.curso,x.estado,x.r?'Vincular':'Crear'])));
+    sal.replaceChildren(h('p',{},seleccionados+' matrículas de titulación · '+omitidos+' omitidas · '+contingencia+' contingencia por revisar · '+list.length+' estudiantes listos'),h('details',{},h('summary',{},avisos.length+' incidencias'),h('p',{},avisos.join('; '))),detalle,list.length?boton('Guardar '+list.length+' en Firebase',async()=>{
+      if(!confirm('¿Guardar '+list.length+' estudiantes en '+planDestino+'? No se aprueban requisitos.'))return;
+      const ls=structuredClone(l), nuevos=list.filter(x=>!x.r).map(x=>({cedula:x.cedula,nombre:x.nombre,carrera:x.carrera,periodo:periodoNuevo,sede:x.sede,modalidad:'Sin definir',correo:/^[^ @]+@[^ @]+[.][^ @]+$/.test(x.correo)?x.correo:'',celular:/^[+]?[0-9]{9,15}$/.test(x.celular)?x.celular:''}));
+      for(const x of nuevos)for(const [k,key] of [['carrera','carreras'],['periodo','periodos'],['sede','sedes'],['modalidad','modalidades']])if(!ls[key].includes(x[k]))ls[key].push(x[k]);
+      if(nuevos.length)await importar(nuevos,ls);
+      let hechos=0;
+      for(const x of list){
+        const id=x.r?.id||await idExpediente(x.cedula,x.carrera,periodoNuevo), b=writeBatch(db), t=serverTimestamp(), hi=doc(collection(db,'requisitos_historial'));
+        b.update(doc(db,'requisitos_expedientes',id),{proceso:planDestino,modalidadTitulacion:x.mod,inscripcion:{estado:'Confirmada',fecha:t,por:cuenta.usuario},ultimo:{codigo:'MATRIZ',rol:'admin',hist:hi.id},'tocado.lista':t,actualizado:t});
+        b.set(hi,{expediente:id,codigo:'MATRIZ',rol:'admin',anterior:x.r?.modalidadTitulacion||'Sin elegir',nuevo:x.mod,observacion:('Curso: '+x.curso+' | Estado: '+x.estado+' | Paralelo: '+x.paralelo+' | Plan: '+planDestino).slice(0,500),usuario:cuenta.usuario,nombre:cuenta.nombre,fecha:t});
+        await b.commit();hechos++;decir('Guardados '+hechos+' de '+list.length+'…');
+      }
+      await copia.actualizar();sal.replaceChildren(h('p',{},hechos+' estudiantes guardados en Firebase.'),boton('Ver plan',()=>{plan=planDestino;return vistaPlanes()}));decir('Importación terminada.','ok');
+    },'principal'):'');
+  },'principal'),sal);
 }
 
 function carga(){
