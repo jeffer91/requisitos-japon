@@ -64,7 +64,15 @@ dialog{border:0;border-radius:14px;padding:20px;max-width:min(460px,92vw)}dialog
 .estado.correcto{background:#d9f2e0;color:#0c5427}td select{width:100%;max-width:270px;min-width:130px;text-overflow:ellipsis}.estado.revisa{background:#fff0cc;color:#6b4700}
 
 /* Ficha de consulta administrativa */
-.ficha-busqueda{max-width:760px;margin-bottom:16px}.ficha-busqueda .campo{flex:1 1 260px}
+.ficha-busqueda{max-width:760px;margin-bottom:16px}
+.ficha-buscador{position:relative}.ficha-buscador .campo{margin:0}
+.ficha-sugerencias{position:absolute;top:100%;left:0;right:0;z-index:2;margin-top:4px;background:#fff;border:1px solid var(--b);border-radius:10px;box-shadow:0 8px 24px #25203925;overflow:hidden}
+.ficha-busqueda-aviso{padding:10px 14px;font-size:.82rem;color:var(--g);border-bottom:1px solid #e5dfee}
+.ficha-busqueda-aviso p{margin:0}.ficha-sugerencias [role=listbox]{max-height:310px;overflow:auto;overscroll-behavior:contain}
+.ficha-opcion{display:flex;flex-direction:column;gap:3px;padding:12px 14px;cursor:pointer;border-bottom:1px solid #eee9f4;overflow-wrap:anywhere}
+.ficha-opcion:last-child{border-bottom:0}.ficha-opcion span{font-size:.82rem;color:var(--g)}
+.ficha-opcion:hover,.ficha-opcion[aria-selected=true]{background:#f0e9fa}.ficha-opcion[aria-selected=true]{box-shadow:inset 3px 0 var(--m)}
+.ficha-mas{display:block;width:100%;border:0;border-top:1px solid #e5dfee;border-radius:0;margin:0;color:var(--m);font-weight:600}
 .ficha-cabecera{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;padding-top:18px;border-top:1px solid var(--b);margin-top:20px;scroll-margin-top:58px}
 .ficha-cabecera h2,.ficha-cabecera p{margin:0 0 4px}
 .ficha-bloque{border:1px solid #e5dfee;border-radius:10px;padding:14px;margin-top:14px;overflow-wrap:anywhere}

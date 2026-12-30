@@ -7,12 +7,31 @@ export function buscarFichas(lista,texto){
   const t=norm(texto);
   if(!t)return [];
   const esCedula=/^[\d\s.-]+$/.test(t);
+  const digitos=esCedula?t.replace(/[\s.-]/g,''):null;
   const c=esCedula?cedula(t):null;
-  if(esCedula&&!c)return [];
+  if(esCedula&&!digitos)return [];
   const palabras=t.split(' ');
   return lista.filter(r=>esCedula
-    ? (c.length>=9?r.cedula===c:String(r.cedula).startsWith(c))
+    ? (String(r.cedula).startsWith(digitos)||r.cedula===c)
     : palabras.every(p=>norm(r.nombre).includes(p)||String(r.cedula).startsWith(p)));
+}
+// Compara números aunque tengan espacios, guiones, +593 o el cero inicial local.
+export function telefonoComparable(valor){
+  let n=String(valor??'').replace(/\D/g,'');
+  if(/^\+\s*593/.test(String(valor??'').trim())||n.startsWith('5939')||n.startsWith('59309'))n=n.slice(3);
+  if(n.startsWith('0'))n=n.slice(1);
+  return n;
+}
+export function buscarCelulares(lista,texto,contactos){
+  if(!/^[+\d\s().-]+$/.test(texto))return [];
+  const n=telefonoComparable(texto);
+  if(!n)return [];
+  return lista.filter(r=>telefonoComparable(contactos.get(r.id)).startsWith(n)).map(r=>({...r,celularEncontrado:contactos.get(r.id)}));
+}
+export function unirCoincidencias(base,celulares){
+  const xs=new Map(base.map(r=>[r.id,r]));
+  for(const r of celulares)xs.set(r.id,{...xs.get(r.id),...r});
+  return [...xs.values()];
 }
 export function ordenarHistorial(listas,id){
   const xs=new Map();
@@ -34,12 +53,66 @@ const quien=(nombre,usuario)=>[nombre,usuario].filter(Boolean).join(' · ')||'Si
 const error=e=>h('p',{className:'tenue',role:'alert'},'No se pudo consultar. '+mensaje(e));
 
 export function vistaFicha(nodo,api){
-  const raiz=h('div',{className:'ficha-estudiante'}),t=h('input',{type:'search',placeholder:'Cédula, nombre o apellido',autocomplete:'off',required:true}),b=h('button',{type:'submit',className:'principal'},'Buscar');
-  const resultados=h('div',{role:'region',ariaLabel:'Resultados de búsqueda'}),contenido=h('div',{role:'region',ariaLabel:'Ficha del estudiante'});
-  const f=h('form',{className:'linea ficha-busqueda'},campo('Buscar estudiante',t),b);
-  let turno=0,busqueda=0;
+  const raiz=h('div',{className:'ficha-estudiante'}),t=h('input',{
+    type:'search',placeholder:'Nombre, apellido, cédula o celular',autocomplete:'off',
+    role:'combobox','aria-autocomplete':'list','aria-expanded':'false','aria-controls':'ficha-opciones'
+  });
+  const opciones=h('div',{id:'ficha-opciones',role:'listbox','aria-label':'Expedientes encontrados'});
+  const aviso=h('div',{className:'ficha-busqueda-aviso',role:'status','aria-live':'polite'});
+  const mas=h('button',{type:'button',className:'ficha-mas',hidden:true},'Mostrar más coincidencias');
+  const resultados=h('div',{className:'ficha-sugerencias',hidden:true},aviso,opciones,mas);
+  const contenido=h('div',{role:'region',ariaLabel:'Ficha del estudiante'});
+  const f=h('form',{className:'ficha-busqueda'},h('div',{className:'ficha-buscador'},campo('Buscar estudiante',t),resultados));
+  let turno=0,busqueda=0,temporizador,coincidencias=[],visibles=20,activo=-1,preparacion=null,ultimaActualizacion=0;
+  let avisoCelular='';
   const vigente=n=>raiz.isConnected&&n===turno;
   const estado=texto=>h('p',{className:'tenue',role:'status'},texto);
+  function abrirResultados(){
+    resultados.hidden=false;t.setAttribute('aria-expanded','true');
+  }
+  function cerrarResultados(){
+    clearTimeout(temporizador);busqueda++;coincidencias=[];activo=-1;visibles=20;
+    avisoCelular='';resultados.hidden=true;t.setAttribute('aria-expanded','false');t.removeAttribute('aria-activedescendant');
+    opciones.replaceChildren();aviso.replaceChildren();mas.hidden=true;
+  }
+  // Refresca la copia cifrada una sola vez por intervalo, no por cada tecla.
+  async function preparar(){
+    if(preparacion)return preparacion;
+    if(Date.now()-ultimaActualizacion<60000){await api.autorizar();return}
+    preparacion=(async()=>{
+      await api.autorizar();await api.actualizar();await api.autorizar();
+      ultimaActualizacion=Date.now();
+    })();
+    try{await preparacion}finally{preparacion=null}
+  }
+  function seleccionar(r){
+    t.value=r.nombre;cerrarResultados();consultar(r.id);
+  }
+  function activar(i){
+    const nodos=[...opciones.children];
+    activo=i>=0&&i<nodos.length?i:-1;
+    nodos.forEach((el,j)=>el.setAttribute('aria-selected',String(j===activo)));
+    if(activo<0)t.removeAttribute('aria-activedescendant');
+    else{
+      t.setAttribute('aria-activedescendant',nodos[activo].id);
+      nodos[activo].scrollIntoView({block:'nearest'});
+    }
+  }
+  function pintar(){
+    opciones.replaceChildren(...coincidencias.slice(0,visibles).map((r,i)=>{
+      const el=h('div',{id:'ficha-opcion-'+i,role:'option','aria-selected':'false',className:'ficha-opcion'},
+        h('strong',{},dato(r.nombre)),
+        h('span',{},[r.cedula,r.carrera,r.periodo,r.sede,r.celularEncontrado&&'Cel.: '+r.celularEncontrado].filter(Boolean).join(' · ')));
+      el.onmousedown=e=>e.preventDefault();
+      el.onclick=()=>seleccionar(r);
+      return el;
+    }));
+    aviso.textContent=(coincidencias.length?coincidencias.length+' expediente'+(coincidencias.length===1?' encontrado':'s encontrados'):avisoCelular?'':'No se encontraron coincidencias.')+(avisoCelular?(coincidencias.length?' · ':'')+avisoCelular:'');
+    mas.hidden=coincidencias.length<=visibles;
+    activar(activo);
+  }
+  mas.onmousedown=e=>e.preventDefault();
+  mas.onclick=()=>{visibles+=20;pintar()};
   async function consultar(id){
     const n=++turno;
     contenido.replaceChildren(estado('Consultando expediente…'));
@@ -72,32 +145,70 @@ export function vistaFicha(nodo,api){
         h('div',{className:'ficha-bloque'},h('h3',{},'Historial de cambios'),historico.status==='rejected'?error(historico.reason):tabla(['Fecha','Requisito / acción','Responsable','Cambio','Usuario','Observación'],hist.map(x=>[momento(x.fecha),nombreCambio(x),x.rol==='area'?areas[requisito(x.codigo)?.area]||'Área':x.rol==='secretaria'?'Secretaría':'Administración',dato(x.anterior)+' → '+dato(x.nuevo),quien(x.nombre,x.usuario),x.observacion||'—']),'No hay cambios registrados.')),
         h('div',{className:'ficha-bloque'},h('h3',{},'Registros por QR del expediente'),registros.status==='rejected'?error(registros.reason):tabla(['Fecha','Estado','Revisado por','Fecha de revisión'],qr.map(x=>[momento(x.fecha),etiqueta(dato(x.estado)),dato(x.revisadoPor),momento(x.revisado)]),'No hay registros QR para esta carrera y período.')));
       encabezado.scrollIntoView({block:'start'});
-    }catch(e){if(vigente(n)){resultados.replaceChildren();contenido.replaceChildren(error(e))}}
+    }catch(e){if(vigente(n)){cerrarResultados();contenido.replaceChildren(error(e))}}
   }
-  async function buscar(){
-    const texto=t.value.trim(),n=++turno,actual=++busqueda;
-    contenido.replaceChildren();resultados.replaceChildren();
-    if(!texto){resultados.append(estado('Escribe una cédula, nombre o apellido.'));return}
-    resultados.append(estado('Buscando…'));
+  async function buscar(n){
+    if(!raiz.isConnected||n!==busqueda)return;
+    const texto=t.value.trim();
+    if(norm(texto).length<2)return;
+    abrirResultados();aviso.textContent='Buscando…';
     try{
-      await api.autorizar();
-      await api.actualizar();
-      await api.autorizar();
-      if(!vigente(n))return;
-      const xs=buscarFichas(api.lista(),texto);
-      let visibles=50;
-      const pintar=()=>{
-        if(!raiz.isConnected||actual!==busqueda)return;
-        resultados.replaceChildren(estado(xs.length+' expediente'+(xs.length===1?' encontrado':'s encontrados')),
-          tabla(['Nombre','Cédula','Carrera','Período','Sede',''],xs.slice(0,visibles).map(r=>[r.nombre,r.cedula,r.carrera,r.periodo,r.sede,boton('Ver ficha',()=>consultar(r.id),'principal')]),'No se encontraron coincidencias.'),
-          xs.length>visibles?boton('Ver más resultados',()=>{visibles+=50;pintar()}):null);
-      };
-      pintar();
-      if(xs.length===1)await consultar(xs[0].id);
-    }catch(e){if(vigente(n))resultados.replaceChildren(error(e))}
+      await preparar();
+      if(!raiz.isConnected||n!==busqueda)return;
+      const lista=api.lista();
+      const directas=buscarFichas(lista,texto);
+      coincidencias=directas;
+      visibles=20;activo=-1;
+      const digitos=texto.replace(/\D/g,'');
+      const numerico=/^[+\d\s().-]+$/.test(texto);
+      // Evita explorar todos los contactos por un prefijo corto o una cédula ya encontrada.
+      const posibleCelular=telefonoComparable(texto).startsWith('9');
+      const exacta=directas.some(r=>r.cedula===cedula(texto));
+      const buscarTel=numerico&&api.buscarCelular&&digitos.length>=4;
+      if(!buscarTel){pintar();return}
+      avisoCelular='Buscando coincidencias por celular…';pintar();
+      try{
+        const resultado=await api.buscarCelular(lista,texto,{permitirExplorar:telefonoComparable(texto).length>=9&&(posibleCelular||!exacta)});
+        await api.autorizar();
+        if(!raiz.isConnected||n!==busqueda)return;
+        const seleccionado=coincidencias[activo]?.id;
+        coincidencias=unirCoincidencias(directas,buscarCelulares(lista,texto,resultado.contactos));
+        activo=coincidencias.findIndex(r=>r.id===seleccionado);
+        avisoCelular=resultado.pendiente&&!exacta?'Para buscar por celular, completa al menos 9 dígitos.':'';
+        pintar();
+      }catch(e){
+        if(!raiz.isConnected||n!==busqueda)return;
+        try{await api.autorizar()}catch(e){cerrarResultados();contenido.replaceChildren(error(e));return}
+        avisoCelular='No se pudo completar la búsqueda por celular. '+mensaje(e);pintar();
+      }
+    }catch(e){
+      if(raiz.isConnected&&n===busqueda){aviso.replaceChildren(error(e));opciones.replaceChildren();mas.hidden=true}
+    }
   }
-  f.onsubmit=async e=>{e.preventDefault();b.disabled=true;try{await buscar()}finally{b.disabled=false}};
-  t.oninput=()=>{turno++;busqueda++;resultados.replaceChildren();contenido.replaceChildren()};
-  raiz.append(h('h2',{},'Ficha del estudiante'),f,resultados,contenido);
+  function programar(inmediato=false){
+    turno++;cerrarResultados();contenido.replaceChildren();
+    if(norm(t.value).length<2)return;
+    const n=busqueda;
+    if(inmediato)buscar(n);
+    else temporizador=setTimeout(()=>buscar(n),250);
+  }
+  t.oninput=()=>programar();
+  t.onkeydown=e=>{
+    if(e.key==='Escape'){e.preventDefault();cerrarResultados();return}
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+      e.preventDefault();
+      if(resultados.hidden){if(norm(t.value).length>=2)programar(true);return}
+      const total=opciones.children.length;if(!total)return;
+      activar(activo<0?(e.key==='ArrowDown'?0:total-1):Math.max(0,Math.min(total-1,activo+(e.key==='ArrowDown'?1:-1))));
+    }
+  };
+  f.onsubmit=e=>{
+    e.preventDefault();
+    if(!resultados.hidden&&activo>=0&&coincidencias[activo])seleccionar(coincidencias[activo]);
+    else if(!resultados.hidden&&coincidencias.length===1)seleccionar(coincidencias[0]);
+    else if(resultados.hidden)programar(true);
+  };
+  f.onfocusout=e=>{if(!f.contains(e.relatedTarget))cerrarResultados()};
+  raiz.append(h('h2',{},'Ficha del estudiante'),f,contenido);
   nodo.replaceChildren(raiz);t.focus();
 }

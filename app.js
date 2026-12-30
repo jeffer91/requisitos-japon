@@ -65,6 +65,24 @@ async function ficha(id,volver=()=>estudiantes()){
 function fichaEstudiante(){
   const leer=async (col,id)=>{const d=await getDocFromServer(doc(db,col,id));return d.exists()?d.data():null};
   const consultar=async (col,cond)=>filas(await getDocsFromServer(query(collection(db,col),cond)));
+  // Contactos son documentos privados: las reglas actuales solo permiten get al administrador.
+  // Se consultan por lotes una única vez al necesitar una búsqueda completa por teléfono;
+  // se conservan temporalmente en memoria de la vista, jamás en el almacenamiento del navegador.
+  let celulares=null,leyendoCelulares=null,marcaCelulares=0;
+  async function leerCelulares(lista){
+    if(leyendoCelulares)return leyendoCelulares;
+    if(celulares&&Date.now()-marcaCelulares<300000&&lista.every(r=>celulares.has(r.id)))return celulares;
+    leyendoCelulares=(async()=>{
+      const xs=new Map();
+      for(let i=0;i<lista.length;i+=20){
+        const lote=lista.slice(i,i+20);
+        const docs=await Promise.all(lote.map(async r=>[r.id,(await leer('requisitos_contactos',r.id))?.celular||'']));
+        for(const [id,cel] of docs)xs.set(id,cel);
+      }
+      celulares=xs;marcaCelulares=Date.now();return xs;
+    })();
+    try{return await leyendoCelulares}finally{leyendoCelulares=null}
+  }
   vistaFicha(vista,{
     async autorizar(){
       const correo=auth.currentUser?.email;
@@ -74,6 +92,12 @@ function fichaEstudiante(){
     },
     actualizar:()=>copia.actualizar(),lista:()=>copia.lista,
     leerExpediente:expediente,
+    async buscarCelular(lista,texto,{permitirExplorar}){
+      if(celulares&&Date.now()-marcaCelulares<300000&&lista.every(r=>celulares.has(r.id)))return {contactos:celulares};
+      if(leyendoCelulares)return {contactos:await leyendoCelulares};
+      if(!permitirExplorar)return {contactos:new Map(),pendiente:true};
+      return {contactos:await leerCelulares(lista)};
+    },
     leerContacto:id=>leer('requisitos_contactos',id),
     leerNota:(id,codigo,rol)=>leer('requisitos_notas',id+'_'+codigo+'_'+rol),
     async leerHistorial(id){
