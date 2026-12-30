@@ -2,7 +2,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "node pruebas/version.mjs --revisar && node --test pruebas/texto.test.js",
+    "test": "node pruebas/version.mjs --revisar && node --test pruebas/*.test.js",
     "reglas": "cd pruebas && npm install --no-audit --no-fund && npm run reglas",
     "version": "node pruebas/version.mjs"
   }

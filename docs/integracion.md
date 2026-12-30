@@ -39,3 +39,6 @@ Consultan solo con la cédula, sin cuenta y en modo lectura: `requisitos_cedulas
 - Firebase admite 100 altas de cuenta por hora desde una misma red (solo afecta a la primera entrada del personal).
 - Solo se aceptan cédulas ecuatorianas válidas; no pasaportes.
 - El personal ve nombre, cédula y estados de todos los expedientes; no contactos ni motivos de otras áreas.
+
+## Ficha del estudiante (administración)
+Consulta de solo lectura desde el menú de Administración. Busca toda la base mediante la copia cifrada existente, actualizada antes de buscar, y distingue expedientes por carrera y período. Al elegir uno, consulta en servidor el expediente, contactos, notas de los requisitos, historial individual y por lote, y registros QR de esa carrera y período. Verifica que la cuenta siga activa y sea administradora antes de mostrar datos. No crea nuevas colecciones ni guarda contactos, observaciones o historial en la copia local.

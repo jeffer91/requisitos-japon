@@ -62,3 +62,12 @@ dialog{border:0;border-radius:14px;padding:20px;max-width:min(460px,92vw)}dialog
 .valida .devuelto.nota{color:#254a7c}
 .estado.correcto{background:#d9f2e0;color:#0c5427}.estado.por-confirmar{background:#fff0cc;color:#6b4700}
 .estado.correcto{background:#d9f2e0;color:#0c5427}td select{width:100%;max-width:270px;min-width:130px;text-overflow:ellipsis}.estado.revisa{background:#fff0cc;color:#6b4700}
+
+/* Ficha de consulta administrativa */
+.ficha-busqueda{max-width:760px;margin-bottom:16px}.ficha-busqueda .campo{flex:1 1 260px}
+.ficha-cabecera{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;padding-top:18px;border-top:1px solid var(--b);margin-top:20px;scroll-margin-top:58px}
+.ficha-cabecera h2,.ficha-cabecera p{margin:0 0 4px}
+.ficha-bloque{border:1px solid #e5dfee;border-radius:10px;padding:14px;margin-top:14px;overflow-wrap:anywhere}
+.ficha-bloque h3{margin:0 0 12px}.ficha-datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:14px 20px;margin:0}
+.ficha-datos dt{font-size:.82rem;color:var(--g);font-weight:600}.ficha-datos dd{margin:2px 0 0;font-weight:500}
+.ficha-avance{display:flex;justify-content:space-between;gap:8px;margin:0}.ficha-bloque progress{accent-color:var(--m);margin:8px 0}

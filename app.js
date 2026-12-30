@@ -1,8 +1,8 @@
-import {db,doc,collection,query,where,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,writeBatch,updateDoc,deleteField,serverTimestamp} from './core/firebase.js';
+import {auth,db,doc,collection,query,where,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,writeBatch,updateDoc,deleteField,serverTimestamp} from './core/firebase.js';
 import {acceso} from './core/cuentas.js';
 import {requisitos,requisito,situacion,situaciones,estados,estadoDe,completo,porRevisar,areaLista,estadosArea,textoSecretaria,areas,modalidades,requisitosIniciales} from './core/catalogo.js';
 import {expedientes,expediente,listas,guardarListas,cambiarLote,nota,indexar,planes,guardarPlanes,renombrarCarreras,marcarPlan} from './core/datos.js';
-import {norm,limpio,leerFilas,leerLista,idExpediente,nuevoCodigo,derivar,usuarioLimpio} from './core/texto.js';
+import {sha256,norm,limpio,leerFilas,leerLista,idExpediente,nuevoCodigo,derivar,usuarioLimpio} from './core/texto.js';
 import {h,boton,campo,selector,tabla,etiqueta,fecha,decir,mostrarCodigo} from './core/ui.js';
 import {leerArchivo} from './core/excel.js';
 import {copia} from './core/copia.js';
@@ -11,6 +11,7 @@ import {menu} from './core/menu.js';
 import {cotejar,carreraDe,claveCarrera,opcionesCarrera} from './core/carreras.js';
 import {validar} from './departamentos/validar.js';
 import {vistaCursos} from './coordinacion/modulo.js';
+import {vistaFicha,ordenarHistorial} from './core/ficha.js';
 const nav=document.getElementById('nav'),vista=document.getElementById('vista');let cuenta,l,pl=[];
 const activos=()=>pl.filter(p=>p.activo).map(p=>p.nombre);
 const filas=s=>s.docs.map(d=>({id:d.id,...d.data()})),exps=()=>collection(db,'requisitos_expedientes');
@@ -58,6 +59,29 @@ async function ficha(id,volver=()=>estudiantes()){
     h('div',{className:'linea'},(()=>{const x=selector(pl.map(p=>p.nombre),r.proceso||'','Ningún plan');x.onchange=async()=>{try{await marcarPlan([id],x.value);await copia.actualizar();decir(x.value?'Agregado a '+x.value+'.':'Quitado del plan. Sus requisitos se conservan.','ok')}catch(e){decir(e.message,'error');await ficha(id,volver)}};return campo('Plan de titulación',x)})()),
     h('h3',{},'Modalidad de titulación'),modalidadDe(r,()=>ficha(id,volver)),
     h('h3',{},'Requisitos'),tabla(['Requisito','Valida','Estado','Cambiar'],cambios));
+}
+
+
+function fichaEstudiante(){
+  const leer=async (col,id)=>{const d=await getDocFromServer(doc(db,col,id));return d.exists()?d.data():null};
+  const consultar=async (col,cond)=>filas(await getDocsFromServer(query(collection(db,col),cond)));
+  vistaFicha(vista,{
+    async autorizar(){
+      const correo=auth.currentUser?.email;
+      if(!correo||await sha256(correo)!==cuenta.id)throw Error('Vuelve a iniciar sesión como administrador.');
+      const actual=await leer('requisitos_cuentas',cuenta.id);
+      if(actual?.activo!==true||actual.rol!=='admin')throw Error('Tu cuenta ya no tiene acceso de administración.');
+    },
+    actualizar:()=>copia.actualizar(),lista:()=>copia.lista,
+    leerExpediente:expediente,
+    leerContacto:id=>leer('requisitos_contactos',id),
+    leerNota:(id,codigo,rol)=>leer('requisitos_notas',id+'_'+codigo+'_'+rol),
+    async leerHistorial(id){
+      const xs=await Promise.all([consultar('requisitos_historial',where('expediente','==',id)),consultar('requisitos_historial',where('expedientes','array-contains',id))]);
+      return ordenarHistorial(xs,id);
+    },
+    leerRegistros:ced=>consultar('requisitos_registros',where('cedula','==',ced))
+  });
 }
 
 // Panel de control: cada estudiante con sus requisitos como indicadores pequeños.
@@ -279,7 +303,7 @@ let ir;
 acceso({nodo:document.getElementById('login'),titulo:'Acceso de administración',aceptar:c=>c.rol==='admin',async alEntrar(c,salir){
   cuenta=c;vista.hidden=false;vista.replaceChildren(h('p',{className:'tenue'},'Abriendo tus datos… La primera vez en este equipo puede tardar un poco.'));[l,pl]=await Promise.all([listas(),planes().catch(()=>[])]);await copia.abrir(c.id);
   ir=menu({nav,cuenta,salir,cargando:()=>vista.replaceChildren(h('p',{className:'tenue'},'Cargando…')),grupos:[
-    ['Estudiantes',[['Estudiantes','estudiantes',estudiantes],['Planes','control',vistaPlanes],['Cargar Excel','excel',carga],['Registro por QR','qr',()=>vistaCursos(vista,cuenta)],['Inscripciones','modalidad',inscripciones]]],
+    ['Estudiantes',[['Estudiantes','estudiantes',estudiantes],['Ficha del estudiante','ficha',fichaEstudiante],['Planes','control',vistaPlanes],['Cargar Excel','excel',carga],['Registro por QR','qr',()=>vistaCursos(vista,cuenta)],['Inscripciones','modalidad',inscripciones]]],
     ['Seguimiento',[['Validar','inscripciones',validarPorArea],['Estadísticas','estadisticas',estadisticas],['Historial','historial',historial]]],
     ['Administración',[['Usuarios','usuarios',usuarios],['Portales','portales',portales],['Configuración','configuracion',configuracion]]]
   ]});

@@ -1,6 +1,7 @@
 // Panel lateral: fijo en computadora, desplegable en celular.
 import {h,boton} from './ui.js';
 const TRAZOS={
+  ficha:'M4 4h16v16H4zM9 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4M6 16v-1a3 3 0 0 1 6 0v1M14 9h4M14 13h4M14 17h4',
   estudiantes:'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 3.5a4 4 0 0 1 0 7M19 14.5a6 6 0 0 1 3 5.5v1',
   excel:'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M12 18v-6M9 14.5l3-3 3 3',
   qr:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2M14 18v2M18 18h2v2h-2z',
